@@ -1,8 +1,7 @@
 # Eval 文档索引（波次 D）
 
-> **状态**：✅ 规格与 repo 对齐（Batch 5–6）· L1 部分用例在 harness 测试中  
-> **前置**：Phase 5 + 黄金闭环 ✅ · Eval 波次 C/D ✅  
-> **struct 契约**：[`struct/eval-architecture-plan.md`](../struct/eval-architecture-plan.md)（波次 D 总纲）
+> **状态**：✅ 规格与 repo 对齐（2026-06 重构：oracle / harness / catalog / runner）  
+> **操作手册**：[`eval/README.md`](../../eval/README.md) · **任务划分**：[`eval/L4-ONLY-DECISION.md`](../../eval/L4-ONLY-DECISION.md)
 
 本目录是 **Eval 波次 D** 的完整实施文档，目标是把 eval 从「结果探测器」升级为「**架构探测器 + 能力探针**」双层体系。对照 [KWCode](https://github.com/zou0613/kwcode) 的分层思路，贴合本仓库 **Gate → slots → Locate → Generate → Verify → retry** 的 fix_bug DAG。
 
@@ -22,7 +21,11 @@
 | 8 | [`08-l3-arch-bench-spec.md`](./08-l3-arch-bench-spec.md) | L3 五条架构维度 bench（B1–B5）完整任务设计 |
 | 9 | [`09-l4-live-probe-spec.md`](./09-l4-live-probe-spec.md) | L4 Live 探针：报告字段、聚合、基线对比 |
 | 10 | [`QA_LOG.md`](./QA_LOG.md) | 踩坑记录模板 + GL-5 / 波次 C 已知问题 |
-| 11 | [`10-implementation-roadmap.md`](./10-implementation-roadmap.md) | P0 / P1 / P2 实施路线图、Done Definition、文件清单 |
+| 11 | [`10-implementation-roadmap.md`](./10-implementation-roadmap.md) | 波次 D 路线图（已结项） |
+| 12 | [`12-wave-e-roadmap.md`](./12-wave-e-roadmap.md) | **波次 E**：完整架构评估体系 🚧 |
+| 13 | [`11-task-design-guide.md`](./11-task-design-guide.md) | 波次 E 任务设计宪法 |
+| 14 | [`13-l6-comparative-spec.md`](./13-l6-comparative-spec.md) | L6 对照与 Ablation |
+| 15 | [`14-gap-detector-spec.md`](./14-gap-detector-spec.md) | GapDetector 规格 |
 
 ---
 
@@ -62,12 +65,13 @@
 
 ## 产品决策（已对齐，全员遵守）
 
-1. **不替换** `eval/run_eval.py` 主框架，在其上扩展报告与 schema。
+1. **主入口** `eval/runner/cli.py`（`--mode pipeline|live`）；`eval/run_eval.py` 为向后兼容薄包装。
 2. **不引入**新 pip 依赖。
 3. **接受** live 短期仍可能低分——报告必须能回答「该改哪个节点」。
-4. **分拆** CI 必跑的架构回归（L1–L3，零 LLM）vs 手动的 live 能力探针（L4）。
-5. **tasks.json 是单一真相源**：L2 契约测直接读任务清单，不再与 harness 测试脱节。
+4. **分拆** CI 必跑的架构回归（L1–L3，零 LLM）vs 手动的 live 探针（L4-arch / L4-cap）。
+5. **`eval/tasks/tasks.json` 是单一真相源**：波次 E 用 **`suites`**（`contract` / `live-arch` / `live-cap`）组织题库；legacy `tags` 可保留作推断。
+6. **波次 E 进行中**：见 [`12-wave-e-roadmap.md`](./12-wave-e-roadmap.md)。
 
 ---
 
-*docs/eval · Batch 5–6 对齐 · 2026-06-08*
+*docs/eval · 2026-06 重构对齐*

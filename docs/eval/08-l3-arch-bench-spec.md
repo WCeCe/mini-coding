@@ -250,7 +250,7 @@ FakeModel 只提供 gate 步，后续 open loop 用 final 模拟。
 ### 5.3 测试 setup 要求
 
 ```python
-# test_eval_contract.py 或 conftest
+# tests/l2/test_pipeline_main.py 或 conftest
 # 确保 tmp_path 下无 index/ 或 index.db
 assert not (root / "index.db").exists()
 ```
@@ -269,7 +269,7 @@ Bug 在 `rates.py`，pytest 失败栈或用户描述指向 `app.py`。必须修�
 
 ### 6.2 对现有任务的增补
 
-在 `eval/tasks.json` 的 `import_chain_rate` 上增加：
+在 `eval/tasks/tasks.json` 的 `import_chain_rate` 上增加：
 
 ```json
 {
@@ -313,7 +313,7 @@ medium 任务 live 允许 0/N；报告应能区分 `locate_wrong_file`（改了 
 - [ ] `dimension` 标签正确
 - [ ] `architecture` 字段完整
 - [ ] `fake_script` 与 setup 内容一致（patch old_text 能 unique match）
-- [ ] `test_eval_contract.py` 单条 parametrized pass
+- [ ] `tests/l2/test_pipeline_main.py` 单条 parametrized pass
 - [ ] 不与现有 easy 任务 duplicate（除 B5 升格）
 
 ---

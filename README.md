@@ -275,15 +275,24 @@ Hook 实现位于 `platform/hooks/plugins/`，注册见 `platform/hooks/builtin.
 
 | 层 | 命令 | LLM | 用途 |
 |----|------|-----|------|
-| L1 | `pytest tests/diagnostic/` | 否 | slots / locate 组件 I/O |
-| L2/L3 | `pytest tests/test_eval_contract.py` | FakeModel | DAG 契约 + grading |
-| L4 | `python eval/run_eval.py` | Ollama | 真模型 fix_bug 能力 |
-| L5 | `pytest tests/regression/` | FakeModel | QA_LOG 踩坑不复现 |
+| L1 | `pytest tests/l1/ tests/diagnostic/ tests/test_harness_*` | 否 | Oracle / catalog / harness 组件 |
+| L2 | `pytest tests/l2/` | FakeModel | 管道打通 + Oracle |
+| L3 | `pytest tests/l3/` | FakeModel | 管道边角场景 |
+| L4 | `python -m eval.runner.cli --mode live` | Ollama | 真模型 fix_bug |
+| L5 | `pytest tests/l5/` | FakeModel | QA_LOG 踩坑不复现 |
 
-任务定义：`eval/tasks.json`（19 条）。Live 产物：`eval/runs/` · 基线：`eval/baselines/`
+架构：`eval/oracle/` · `eval/harness/` · `eval/catalog/` · `eval/runner/cli.py`  
+题库：**`eval/tasks/tasks.json`**（19 题 = 12 live + 7 pipeline，互斥；见 [`eval/L4-ONLY-DECISION.md`](eval/L4-ONLY-DECISION.md)）  
+Live 产物：`eval/runs/` · 基线：`eval/baselines/`
 
 ```bash
-python eval/run_eval.py
+# L2/L3 管道（CI）
+python -m eval.runner.cli --mode pipeline
+
+# L4 Live
+python -m eval.runner.cli --mode live --task syntaxerror_paren
+
+# 向后兼容
 python eval/run_eval.py --task syntaxerror_paren --report json -o eval/runs/live/out.json
 python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b-post72.json
 ```

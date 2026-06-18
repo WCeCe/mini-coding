@@ -241,12 +241,13 @@ pytest 类任务 message 常只点名 `tests/…`；RIG **neighbor** 从 test im
 
 | 层 | 命令/位置 | LLM | 回答的问题 |
 |----|-----------|-----|------------|
-| **L1** | `pytest tests/diagnostic/` | 否 | slots/locate 等组件 I/O |
-| **L2/L3** | `pytest tests/test_eval_contract.py` | FakeModel | DAG 是否符合 `architecture` + grading |
-| **L4** | `python eval/run_eval.py` | Ollama | 真模型能否修 bug |
-| **L5** | `pytest tests/regression/` | FakeModel | QA_LOG 踩坑不复现 |
+| **L1** | `pytest tests/l1/ tests/diagnostic/` | 否 | Oracle / catalog / 组件 I/O |
+| **L2** | `pytest tests/l2/` | FakeModel | 管道契约 + grading |
+| **L3** | `pytest tests/l3/` | FakeModel | 架构维度 bench |
+| **L4** | `python -m eval.runner.cli --mode live` | Ollama | 真模型 fix_bug |
+| **L5** | `pytest tests/l5/` | FakeModel | QA_LOG 踩坑不复现 |
 
-**任务单一真相源**：`eval/tasks.json`（19 条）。  
+**任务单一真相源**：`eval/tasks/tasks.json`（19 条）。  
 **Live 产物**：`eval/runs/` · **基线**：`eval/baselines/`  
 **规格**：[`docs/eval/README.md`](../eval/README.md)
 
@@ -333,7 +334,7 @@ Gate `confidence=low` → 不走上表，回 Open。
 
 | 指标 | 值 | 出处 |
 |------|-----|------|
-| tasks.json | 19 条 | `eval/tasks.json` |
+| **tasks.json** | 19 条 | `eval/tasks/tasks.json`（12 live + 7 pipeline） |
 | L2 契约任务 | 7 条 | 含 `architecture` + `fake_script` |
 | 全量 live（7 改前） | 7/19 | `eval/runs/live/2026-06-08_full-19tasks.json` |
 | 全量 live（7.2 后） | **8/19** | `eval/baselines/live-qwen2.5-coder-7b-post72.json` |

@@ -10,9 +10,10 @@ L2 用 **FakeModel + tasks.json** 断言整条 fix_bug DAG 是否按 `architectu
 
 | 文件 | 职责 |
 |------|------|
-| `tests/test_eval_contract.py` | parametrized 契约测试入口 |
-| `eval/task_schema.py` | `validate_task`, `assert_pipeline_contract`, helpers |
-| `eval/tasks.json` | 含 `fake_script` 的任务为数据源 |
+| `tests/l2/test_pipeline_main.py` | L2 parametrized 契约测试入口 |
+| `eval/harness/pipeline.py` | `assert_pipeline_contract`, helpers |
+| `eval/catalog/loaders.py` | `load_pipeline_tasks()` 数据源 |
+| `eval/tasks/tasks.json` | 含 `fake_script` 的 7 条 pipeline 题 |
 
 ---
 
@@ -251,7 +252,7 @@ no_open_fallback: expected True, got False
 ## 7. CI 集成
 
 ```bash
-python -m pytest tests/test_eval_contract.py -v
+python -m pytest tests/l2/test_pipeline_main.py -v
 ```
 
 与 `test_eval_runner.py` 同 job，零 LLM。
@@ -263,7 +264,7 @@ python -m pytest tests/test_eval_contract.py -v
 - [ ] `eval/task_schema.py` 或等价模块存在
 - [ ] `assert_pipeline_contract` 实现上述断言项
 - [ ] ≥3 任务含 `architecture` + `fake_script`
-- [ ] `test_eval_contract.py` parametrized 全绿
+- [ ] `tests/l2/test_pipeline_main.py` parametrized 全绿
 - [ ] 失败信息可定位到 `ContractCheck.name`
 
 ---

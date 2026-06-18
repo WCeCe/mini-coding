@@ -39,20 +39,20 @@
 ```
 KWCode                          本仓库（波次 D）
 ─────────────────────────────────────────────────────
-L1  kaiwu/tests/diagnostic/     tests/diagnostic/
+L1  kaiwu/tests/diagnostic/     tests/l1/ · tests/diagnostic/ · test_harness_*
     63 专项诊断，零 LLM          Gate/slots/locate/protocol/verify 组件测
 
 L2  bench_tasks + FakeModel     tasks.json architecture + fake_script
-    管线契约断言                 tests/test_eval_contract.py
+    管线契约断言                 tests/l2/test_pipeline_main.py
 
 L3  架构维度 bench               dimension: retry/decoy/gate/no_rig/multi_file
-    retry/decoy/gate/…           eval/tasks.json 扩展 B1–B5
+    retry/decoy/gate/…           tests/l3/test_pipeline_bench.py
 
-L4  live 能力探针               eval/run_eval.py + Ollama
-    bench_diagnose.py            failure_type 聚合 + observability
+L4  live 能力探针               eval/runner/cli.py --mode live + Ollama
+    bench_diagnose.py            12 条 L4-only；failure_type 聚合
 
 L5  QA_LOG + discovered_bugs    docs/eval/QA_LOG.md
-    踩坑固化循环                 tests/regression/test_discovered_bugs.py
+    踩坑固化循环                 tests/l5/test_regression.py
 ```
 
 ### 2.2 KWCode 三大痛点发现机制
@@ -76,7 +76,7 @@ KWCode v2.0.0 的 `bench_diagnose.py` 把 stderr/轨迹转成可聚合诊断；v
 #### C. QA_LOG 踩坑闭环
 
 ```
-live eval 新失败 → QA_LOG 记录 → test_discovered_bugs.py → L1/L2 复现 → 下轮不再复发
+live eval 新失败 → QA_LOG 记录 → tests/l5/test_regression.py → L1/L2 复现 → 下轮不再复发
 ```
 
 见 [`QA_LOG.md`](./QA_LOG.md)。

@@ -1,70 +1,74 @@
-# L2 契约 vs L4-only 任务划分（Batch 5 决策）
+# L4-only 与 L2 契约任务划分
 
-> **日期**：2026-06-08 · **状态**：已采纳 · 扩展契约见架构计划 Batch 8（可选）
-
----
-
-## 背景
-
-`eval/tasks.json` 共 **19 条**。其中 **7 条** 含 `architecture` + `fake_script`，由 `tests/test_eval_contract.py` 做 L2/L3 管线契约断言；其余 **12 条** 历史上仅用于 L4 live 能力探针。
-
-Batch 5 需决定：是否为剩余 12 条补 `architecture`，或明确标注 **L4-only**。
+> **单一真相源**：[`tasks/tasks.json`](./tasks/tasks.json)（19 题）  
+> **加载**：`load_tasks()` 全量 · `load_live_tasks()` L4 · `load_pipeline_tasks()` L2/L3
 
 ---
 
-## 决策
+## 划分原则
 
-**采纳 L4-only 标注（文档层），暂不扩 task_schema 字段。**
+| 集合 | 数量 | 筛选 | 跑法 |
+|------|------|------|------|
+| **L4-only（live）** | 12 | `tags` 含 `live` | `python -m eval.runner.cli --mode live` |
+| **L2/L3 契约（pipeline）** | 7 | 含 `fake_script` + `architecture` | `python -m eval.runner.cli --mode pipeline` |
+| **合计** | 19 | 两集合 **互斥** | — |
 
-| 类别 | 数量 | 说明 |
-|------|------|------|
-| **L2/L3 契约任务** | 7 | 已有 `architecture` + `fake_script`；CI 必绿 |
-| **L4-only 任务** | 12 | 仅 `message` + setup + grading；**不**要求 `pipeline_ok` 契约断言 |
-
-**理由**：
-
-1. 7 条已覆盖 Gate、retry、decoy、gate_boundary、no_rig、multi_file、lock_tests 等架构维度（B1–B5 + P0-b）。
-2. 其余 12 条多为 easy bugfix 探针；补 `fake_script` 工作量大，收益重复（Batch 8 可选）。
-3. L4 live 仍跑全部 19 条；`pipeline_ok` 仅对含 `architecture` 的任务计算（现有 `run_eval.py` 行为不变）。
+L4-only 题**无** `fake_script` / `architecture`，仅测真模型 fix_bug 能力。  
+Pipeline 题**有**契约字段，用 FakeModel 在 CI 断言 `pipeline_ok` + `outcome_ok`。
 
 ---
 
-## 任务清单
+## L4-only（12 条）
 
-### L2/L3 契约（7 条）
+| task_id | tier | 用户困难类型 |
+|---------|------|--------------|
+| `syntaxerror_paren` | easy | 语法错误（括号） |
+| `syntaxerror_colon` | easy | 函数定义缺冒号 |
+| `nameerror_greet` | easy | NameError（pytest 报错） |
+| `nameerror_index` | easy | NameError（traceback） |
+| `wrong_operator_calc` | easy | 运算符写反 |
+| `wrong_comparison_max` | easy | 比较方向错误 |
+| `importerror_sqrt` | easy | 错误 import 名 |
+| `missing_return_abs` | easy | 缺 return |
+| `empty_body_double` | easy | 函数体 pass 无逻辑 |
+| `off_by_one_range` | easy | 循环边界 off-by-one |
+| `no_file_hint_add` | medium | 消息无路径/traceback |
+| `logic_median_even` | medium | 中等逻辑（median） |
 
-| task_id | dimension / 备注 |
-|---------|------------------|
-| `nameerror_calc` | P0-b：traceback + py_compile |
-| `off_by_one_sum` | P0-b：pytest + lock_tests |
-| `bench_retry_off_by_one` | B1 retry |
-| `bench_decoy_calc_backup` | B2 decoy |
-| `bench_gate_explain_boundary` | B3 gate_boundary |
-| `bench_no_rig_search` | B4 no_rig |
-| `import_chain_rate` | B5 multi_file |
-
-### L4-only（12 条）
-
-| task_id | tier | 主要探针 |
-|---------|------|-----------|
-| `syntaxerror_paren` | easy | generate protocol / patch |
-| `nameerror_greet` | easy | generate protocol |
-| `wrong_operator_calc` | easy | 简单 patch |
-| `importerror_sqrt` | easy | import 修复 |
-| `missing_return_abs` | easy | Generate 专项（7.2 pass） |
-| `wrong_comparison_max` | easy | 逻辑修复 |
-| `syntaxerror_colon` | easy | 语法修复 |
-| `nameerror_index` | easy | NameError |
-| `off_by_one_range` | easy | off-by-one |
-| `empty_body_double` | easy | 空函数体 |
-| `no_file_hint_add` | medium | slots/locate 无 hint |
-| `logic_median_even` | medium | Generate 专项（7.2 pass） |
+覆盖矩阵：`eval/catalog/coverage/l4.py` → `L4_DIFFICULTY_COVERAGE`
 
 ---
 
-## 后续（Batch 8 可选）
+## L2/L3 契约（7 条）
 
-- 为 Generate 专项 8 条中尚无契约者补最小 `architecture` + `fake_script`；或
-- 在 `task_schema.py` 增加显式 `"eval_layers": ["L4"]` 字段。
+| task_id | dimension | 测的架构点 |
+|---------|-----------|------------|
+| `nameerror_calc` | multi_file | Gate + slots + generate + verify |
+| `off_by_one_sum` | — | verify 必须 pytest + lock_tests |
+| `bench_retry_off_by_one` | retry | verify→generate retry |
+| `bench_decoy_calc_backup` | decoy | Locate 不被 decoy 误导 |
+| `bench_gate_explain_boundary` | gate_boundary | explain 不误入 fix_bug |
+| `bench_no_rig_search` | no_rig | 无 index.db 回退 |
+| `import_chain_rate` | multi_file | 改 root cause 非 symptom |
 
-在此之前，文档与报告以本文件为 **L4-only 单一真相源**。
+覆盖矩阵：`eval/catalog/coverage/contract.py` → `CONTRACT_COVERAGE`
+
+测试入口：`tests/l2/test_pipeline_main.py` · `tests/l3/test_pipeline_bench.py`
+
+---
+
+## 与历史基线的关系
+
+`eval/baselines/live-qwen2.5-coder-7b-post*.json` 中 **19/19** 为重构前「全 catalog 跑 live」口径。  
+当前 `--mode live` 仅跑 **12 条 L4-only**；pipeline 7 条改由 FakeModel CI 覆盖。  
+对比旧基线前请确认任务集一致，或重新 `--save-baseline` 生成 12 题基线。
+
+---
+
+## 新增任务 checklist
+
+1. 写入 `eval/tasks/tasks.json`（不要另建 `l4/`、`contract/` 子目录 JSON）
+2. L4-only：`tags: ["live"]`，无 `fake_script`
+3. Pipeline 契约：`tags: ["pipeline"]` + `architecture` + `fake_script`
+4. 登记覆盖矩阵（`coverage/l4.py` 或 `coverage/contract.py`）
+5. 补 L1 meta-eval：`python -m eval.runner.cli --validate-task <id>`

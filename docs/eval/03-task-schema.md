@@ -7,11 +7,13 @@
 ## 1. 文件位置
 
 ```
-eval/tasks.json          # 当前：15 条 fix_bug 任务（JSON 数组）
-eval/task_schema.py      # 规划：解析/校验函数（P0-b 实现）
+eval/tasks/tasks.json    # 统一 19 题（12 live + 7 pipeline，互斥）
+eval/catalog/schema.py   # validate_task / 字段枚举
+eval/harness/pipeline.py # assert_pipeline_contract（L2 过程契约）
+eval/oracle/spec.py      # parse_oracle_spec（终判规格）
 ```
 
-未来若任务过多，可拆为 `eval/tasks/easy.json` + `eval/tasks/arch/` 目录，schema 不变。
+`eval/tasks/l4/`、`eval/tasks/contract/` 仅为 legacy 占位 README，**不要**再写独立 JSON。
 
 ---
 
@@ -129,7 +131,7 @@ def resolve_task_grading(task: dict) -> str:
 
 ### 3.3 `fake_script`（仅 L2/L3，FakeModel 队列）
 
-**不改变 live 行为**；仅 `FakeModelClient` + `test_eval_contract.py` 使用。
+**不改变 live 行为**；仅 `FakeModelClient` + `tests/l2/`、`tests/l3/` 使用。
 
 ```json
 {
@@ -312,7 +314,7 @@ B1 `retry` 维度示例：
 
 ---
 
-## 6. 校验函数（规划：eval/task_schema.py）
+## 6. 校验函数（`eval/catalog/schema.py`）
 
 ```python
 VALID_TIERS = frozenset({"easy", "medium", "hard"})

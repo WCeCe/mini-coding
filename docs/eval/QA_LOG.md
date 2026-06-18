@@ -2,7 +2,7 @@
 
 > 返回索引：[`README.md`](./README.md) · Phase 7 总览：[`struct/phase7.md`](../struct/phase7.md) · Live 产物：[`eval/runs/README.md`](../../eval/runs/README.md)
 
-每次 live eval 发现**根因明确**的失败，追加一条记录，并补 `tests/regression/test_discovered_bugs.py` 回归。能在 L1/L2 复现的 bug **不必**依赖 Ollama。
+每次 live eval 发现**根因明确**的失败，追加一条记录，并补 `tests/l5/test_regression.py` 回归。能在 L1/L2 复现的 bug **不必**依赖 Ollama。
 
 ---
 

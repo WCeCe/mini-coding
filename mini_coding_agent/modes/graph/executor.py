@@ -22,6 +22,7 @@ from mini_coding_agent.modes.graph.types import (
     NodeResult,
     PipelineResult,
 )
+from mini_coding_agent.platform.harness_events import emit_harness_event, infer_node_failure_code
 
 
 def execute_dag(agent, dag: DagInstance, user_message: str) -> PipelineResult:
@@ -172,3 +173,14 @@ def _log_node(dag: DagInstance, step: int, total: int, node: DagNode, result: No
         file=sys.stderr,
         flush=True,
     )
+    if not result.ok:
+        payload: dict = {
+            "type": "node_fail",
+            "node": node.type,
+            "step": step,
+            "total": total,
+        }
+        code = infer_node_failure_code(node.type, result.message)
+        if code:
+            payload["code"] = code
+        emit_harness_event(payload)

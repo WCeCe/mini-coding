@@ -12,6 +12,7 @@ from mini_coding_agent.modes.graph.harness_trace import clear_trace, record_stag
 from mini_coding_agent.modes.graph.pipeline import run_pipeline
 from mini_coding_agent.modes.graph.session_ctx import persist_last_gate
 from mini_coding_agent.modes.graph.types import PIPELINE_INTENTS_V1, GateResult
+from mini_coding_agent.platform.harness_events import emit_harness_event
 
 
 def format_gate_log_line(result: GateResult) -> str:
@@ -60,6 +61,7 @@ def handle_ask(agent, message: str, *, harness_enabled: bool = False, gate_log: 
             if pipeline_result.ok:
                 return pipeline_result.final_text
             reason = pipeline_result.reason or "未知原因"
+            emit_harness_event({"type": "pipeline_fail", "reason": reason})
             print(f"[harness] 流水线失败：{reason}", file=sys.stderr, flush=True)
             return f"流水线失败：{reason}"
 

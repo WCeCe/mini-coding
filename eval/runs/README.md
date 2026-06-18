@@ -2,6 +2,8 @@
 
 本目录存放 **L4 live 探针** 的 JSON / Markdown 报告与实验记录。**不要**在仓库根目录散落 `eval_live_*.json`。
 
+> **口径**：2026-06 重构后 `--mode live` 跑 **12 条 L4-only**（见 [`../L4-ONLY-DECISION.md`](../L4-ONLY-DECISION.md)）。下表「全量 19」为重构前历史归档。
+
 ## 目录结构
 
 | 子目录 | 用途 |
@@ -42,17 +44,17 @@ YYYY-MM-DD_{批次说明}.{json|md}
 ## 如何跑并写入本目录
 
 ```bash
-# 单任务 + JSON 报告
-python eval/run_eval.py --task off_by_one_sum --report json \
-  -o eval/runs/live/$(date +%F)_off_by_one_sum.json
+# 单任务 live（须为 tags: live 的 12 条之一）
+python -m eval.runner.cli --mode live --task nameerror_greet --report json \
+  -o eval/runs/live/$(date +%F)_nameerror_greet.json
 
-# Phase71 Generate 专项 7 条（不含 off_by_one_sum）
-python eval/run_phase72_batch.py
+# 全量 live（12 条）+ 基线
+python -m eval.runner.cli --mode live --report json \
+  -o eval/runs/live/$(date +%F)_live-12tasks.json \
+  --save-baseline eval/baselines/live-qwen2.5-coder-7b-post82.json
 
-# 全量 + 基线
-python eval/run_eval.py --report json \
-  -o eval/runs/live/$(date +%F)_full-19tasks.json \
-  --save-baseline eval/baselines/live-qwen2.5-coder-7b-post72.json
+# Pipeline 7 条（FakeModel，产物通常不进 runs/live）
+python -m eval.runner.cli --mode pipeline --report json -o eval/runs/pipeline.json
 ```
 
 报告字段说明：[`docs/eval/09-l4-live-probe-spec.md`](../../docs/eval/09-l4-live-probe-spec.md) · `observability.stage_trace` 记录 gate / rig / slots / locate / generate / verify 的 input/output。

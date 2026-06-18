@@ -1,5 +1,16 @@
 # 波次 D 实施路线图
 
+> **2026-06 重构后路径**（下文 Batch 规划为历史记录，验收以本框为准）：
+>
+> | 用途 | 当前路径 |
+> |------|----------|
+> | Oracle | `eval/oracle/` |
+> | Harness | `eval/harness/` |
+> | Catalog + 题库 | `eval/catalog/` · `eval/tasks/tasks.json` |
+> | CLI | `eval/runner/cli.py` |
+> | L2 / L3 / L5 测试 | `tests/l2/` · `tests/l3/` · `tests/l5/` |
+> | 任务划分 | `eval/L4-ONLY-DECISION.md` |
+
 > 返回索引：[`README.md`](./README.md) · struct 总纲：[`struct/eval-architecture-plan.md`](../struct/eval-architecture-plan.md)
 
 本文是波次 D 的**派活与验收**文档。每项含：目标、改码范围、Done checklist、依赖、估时。

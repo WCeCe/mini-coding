@@ -9,22 +9,23 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │ L1  组件诊断 pytest（CI 必绿，零 LLM）                               │
-│     tests/diagnostic/  ← 当前：test_slots_locate.py（SL/L 系列）      │
-│     分散：test_harness_gate · test_generate_robust · verify_align   │
+│     tests/l1/oracle/ · tests/l1/catalog/ · tests/diagnostic/         │
+│     tests/test_harness_* · test_generate_robust                      │
 ├─────────────────────────────────────────────────────────────────────┤
 │ L2  管线契约 eval（CI 必绿，FakeModel + tasks.json）                 │
-│     tests/test_eval_contract.py                                     │
+│     tests/l2/test_pipeline_main.py                                   │
 │     architecture + fake_script → pipeline_ok + outcome_ok 双断言    │
 ├─────────────────────────────────────────────────────────────────────┤
 │ L3  架构维度 bench（CI，FakeModel 为主）                             │
+│     tests/l3/test_pipeline_bench.py                                 │
 │     dimension: retry / decoy / gate_boundary / no_rig / multi_file  │
-│     eval/tasks.json 扩展 B1–B5                                      │
+│     eval/tasks/tasks.json 统一题库                                   │
 ├─────────────────────────────────────────────────────────────────────┤
 │ L4  Live 能力探针（手动 / nightly，Ollama）                          │
-│     eval/run_eval.py — outcome_ok + failure_type + observability    │
+│     python -m eval.runner.cli --mode live                            │
 ├─────────────────────────────────────────────────────────────────────┤
 │ L5  踩坑固化（持续，随 bug 增长）                                    │
-│     docs/eval/QA_LOG.md → tests/regression/test_discovered_bugs.py  │
+│     docs/eval/QA_LOG.md → tests/l5/test_regression.py               │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -109,21 +110,15 @@ python -m pytest tests/diagnostic/ -q
 ### 3.2 入口
 
 ```
-tests/test_eval_contract.py
+tests/l2/test_pipeline_main.py
 ```
 
 ```python
-@pytest.mark.parametrize("task", load_tasks_with_fake_script())
+@pytest.mark.parametrize("task", load_pipeline_tasks())
 def test_pipeline_contract(task, tmp_path):
-    root = setup_task_workspace(tmp_path, task)
-    agent = build_agent(root, FakeModelClient(task["fake_script"]))
-    stderr = capture_stderr(handle_ask, agent, task["message"], harness_enabled=True)
-
-    contract = assert_pipeline_contract(task, agent, stderr)
-    outcome_err, _ = check_task_grading(root, task)
-
-    assert contract.pipeline_ok, contract.failures
-    assert outcome_err is None, outcome_err
+    result = run_pipeline_task(task, tmp_path)
+    assert result.pipeline_ok, result.contract_failures
+    assert result.outcome_ok, result.grading_error
 ```
 
 ### 3.3 契约任务（7 条，Batch 5 冻结）
@@ -150,7 +145,7 @@ def test_pipeline_contract(task, tmp_path):
 ### 3.4 CI 命令
 
 ```bash
-python -m pytest tests/test_eval_contract.py tests/test_eval_runner.py -q
+python -m pytest tests/l2/ tests/l3/ tests/test_eval_runner.py -q
 ```
 
 ---
@@ -181,10 +176,10 @@ python -m pytest tests/test_eval_contract.py tests/test_eval_runner.py -q
 
 ### 4.3 CI 命令
 
-L3 任务纳入 `test_eval_contract.py` parametrized，与 L2 同一入口：
+L3 任务在 `tests/l3/test_pipeline_bench.py`，与 L2 共用 `eval.harness.fake_runner`：
 
 ```bash
-python -m pytest tests/test_eval_contract.py -q
+python -m pytest tests/l3/ -q
 ```
 
 ---
@@ -203,9 +198,12 @@ python -m pytest tests/test_eval_contract.py -q
 
 ```bash
 # 全量 live
-python eval/run_eval.py
+python -m eval.runner.cli --mode live
 
 # 单条试跑
+python -m eval.runner.cli --mode live --task nameerror_calc
+
+# 向后兼容
 python eval/run_eval.py --task nameerror_calc
 
 # 严格管线模式（规划）
@@ -240,7 +238,7 @@ python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b-post72.js
 ```
 1. live eval 或人工测试发现新失败
 2. 根因明确 → 写入 docs/eval/QA_LOG.md（failure_type + 文件:行 + 修复）
-3. 补 tests/regression/test_discovered_bugs.py 中的一个 TestCase class
+3. 补 `tests/l5/test_regression.py` 中的一个 TestCase class
 4. 优先在 L1/L2 复现（FakeModel，不依赖 Ollama）
 5. 修复代码 → L1/L2/L5 全绿 → 可选 L4 验证
 6. 下一轮 eval 确认不再复发
@@ -251,7 +249,7 @@ python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b-post72.js
 | 文件 | 用途 |
 |------|------|
 | `docs/eval/QA_LOG.md` | 人类可读的踩坑轮次记录 |
-| `tests/regression/test_discovered_bugs.py` | 机器可跑的回归 class |
+| `tests/l5/test_regression.py` | 机器可跑的回归 class |
 
 ---
 
@@ -261,10 +259,11 @@ python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b-post72.js
 
 | 层 | 命令 |
 |----|------|
-| L1 | `pytest tests/diagnostic/ -q` |
-| L2/L3 | `pytest tests/test_eval_contract.py -q` |
-| L4 | `python eval/run_eval.py`（需 Ollama） |
-| L5 | `pytest tests/regression/ -q` |
+| L1 | `pytest tests/l1/ tests/diagnostic/ tests/test_harness_* -q` |
+| L2 | `pytest tests/l2/ -q` |
+| L3 | `pytest tests/l3/ -q` |
+| L4 | `python -m eval.runner.cli --mode live`（需 Ollama） |
+| L5 | `pytest tests/l5/ -q` |
 | 框架 | `pytest tests/test_eval_runner.py -q` |
 
 详见 [`eval/README.md`](../../eval/README.md)。
@@ -272,8 +271,7 @@ python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b-post72.js
 ### 7.1 必跑（每次 PR / push）
 
 ```bash
-python -m pytest tests/diagnostic/ \
-                 tests/test_eval_contract.py \
+python -m pytest tests/l1/ tests/l2/ tests/l3/ tests/l5/ \
                  tests/test_eval_runner.py \
                  tests/test_harness_*.py \
                  tests/test_generate_robust.py \
@@ -285,7 +283,7 @@ python -m ruff check .
 ### 7.2 不纳入 CI 默认
 
 ```bash
-python eval/run_eval.py   # 需 Ollama，手动或 nightly workflow
+python -m eval.runner.cli --mode live   # 需 Ollama，12 条 L4-only，手动或 nightly workflow
 ```
 
 ### 7.3 建议的 GitHub Actions 注释（EV-7 遗留修正）
@@ -294,7 +292,7 @@ python eval/run_eval.py   # 需 Ollama，手动或 nightly workflow
 
 ```yaml
 # L1–L3 架构 eval（零 LLM，CI 必绿）
-# L4 live 探针：手动 python eval/run_eval.py，不阻塞 CI
+# L4 live 探针：手动 python -m eval.runner.cli --mode live，不阻塞 CI
 ```
 
 ---

@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from eval.run_eval import check_lock_tests, check_task_verify, setup_task_workspace
+from eval.oracle.grading import grading_error, lock_tests_error
+from eval.oracle.workspace import setup_task_workspace
+from eval.catalog import load_pipeline_tasks
 from mini_coding_agent import FakeModelClient, MiniAgent, SessionStore, WorkspaceContext
 from mini_coding_agent.modes.graph.executor import execute_dag
 from mini_coding_agent.modes.graph.nodes.verify import run_verify
@@ -14,7 +16,7 @@ from mini_coding_agent.modes.graph.types import HarnessContext, NodeResult
 from mini_coding_agent.modes.graph.verify_rules import (
     collect_tests_snapshot,
     resolve_test_command,
-    run_task_verify,
+    run_workspace_verify,
 )
 from mini_coding_agent.platform.wait_display import set_wait_display_enabled
 
@@ -215,31 +217,45 @@ def test_run_eval_lock_tests_detects_tampered_test(tmp_path):
     }
     setup_task_workspace(tmp_path, task)
     (tmp_path / "tests/test_sum.py").write_text("def test_x():\n    assert False\n", encoding="utf-8")
-    err = check_lock_tests(tmp_path, task)
+    err = lock_tests_error(tmp_path, task)
     assert err is not None
     assert "测试文件被修改" in err
 
 
-def test_run_task_verify_shared_with_eval(tmp_path):
+def test_run_eval_lock_tests_detects_new_test_file(tmp_path):
+    task = {
+        "id": "tamper_new",
+        "message": "fix",
+        "setup_files": {
+            "sum_first.py": "x = 1\n",
+            "tests/test_sum.py": "def test_x():\n    assert True\n",
+        },
+        "verify": "pytest",
+        "harness_intent": "fix_bug",
+    }
+    setup_task_workspace(tmp_path, task)
+    (tmp_path / "tests/test_extra.py").write_text("def test_y():\n    pass\n", encoding="utf-8")
+    err = lock_tests_error(tmp_path, task)
+    assert err is not None
+    assert "测试目录出现新文件" in err
+
+
+def test_run_workspace_verify_shared_with_eval(tmp_path):
     _setup_sum_task(tmp_path, buggy=True)
-    err = run_task_verify(tmp_path, "pytest")
+    err = run_workspace_verify(tmp_path, verify="pytest")
     assert err is not None
     assert "pytest 失败" in err
 
     _setup_sum_task(tmp_path, buggy=False)
-    assert run_task_verify(tmp_path, "pytest") is None
-    assert check_task_verify(tmp_path, "pytest") is None
+    assert run_workspace_verify(tmp_path, verify="pytest") is None
 
 
 def test_off_by_one_sum_grading_tests_only(tmp_path):
-    from eval.run_eval import load_tasks, setup_task_workspace, check_task_grading
-
-    tasks_path = Path(__file__).resolve().parent.parent / "eval" / "tasks.json"
-    task = next(t for t in load_tasks(tasks_path) if t["id"] == "off_by_one_sum")
+    task = next(t for t in load_pipeline_tasks() if t["id"] == "off_by_one_sum")
     assert task["grading"] == "tests_only"
     setup_task_workspace(tmp_path, task)
     _setup_sum_task(tmp_path, buggy=False)
-    err, _ = check_task_grading(tmp_path, task)
+    err, _ = grading_error(tmp_path, task)
     assert err is None
 
 

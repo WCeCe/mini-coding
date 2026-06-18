@@ -18,6 +18,7 @@ from mini_coding_agent.platform.util import clip
 
 from mini_coding_agent.platform.wait_display import MESSAGE_GENERATE, complete_with_wait_display
 
+from mini_coding_agent.modes.graph.session_ctx import ensure_harness_session_shape
 
 
 _ALLOWED_TOOLS = frozenset({"write_file", "patch_file"})
@@ -91,6 +92,7 @@ def run_generate(ctx: HarnessContext) -> NodeResult:
         if fallback is not None:
 
             name, args = fallback
+            _mark_guided_patch_used(ctx)
 
         else:
 
@@ -219,6 +221,9 @@ def _prepare_tool_args(ctx: HarnessContext, name: str, args: dict) -> NodeResult
             return injected
 
         args = injected
+
+        if ctx.dag.intent_id == "fix_bug" and args.get("old_text"):
+            _mark_guided_patch_used(ctx)
 
         args = _normalize_patch_args_for_fix_bug(ctx, args)
 
@@ -944,4 +949,8 @@ def _patch_old_text_candidates(file_text: str, old_text: str, *, snippet_lines: 
 
     return candidates
 
+
+def _mark_guided_patch_used(ctx: HarnessContext) -> None:
+    ensure_harness_session_shape(ctx.agent.session)
+    ctx.agent.session["generate_used_guided_patch"] = True
 

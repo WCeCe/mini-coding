@@ -228,17 +228,17 @@ failure_step = infer_failure_step(stderr_text, expect_error=outcome_err)
 
 ```bash
 # 1. 改代码前：CI 绿（L1–L3）
-python -m pytest tests/diagnostic/ tests/test_eval_contract.py tests/test_harness_*.py -q
+python -m pytest tests/l1/ tests/l2/ tests/l3/ tests/test_harness_*.py -q
 
 # 2. 改 generate 后：单条 live 试跑
-python eval/run_eval.py --task nameerror_calc
+python -m eval.runner.cli --mode live --task nameerror_greet
 
-# 3. 全量 + 对比基线
-python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b.json
+# 3. 全量 live + 对比基线
+python -m eval.runner.cli --mode live --compare eval/baselines/live-qwen2.5-coder-7b-post82.json
 
 # 4. 看 failure_type 聚合，只改对应节点
 
-# 5. 根因明确 → 写 QA_LOG + regression test
+# 5. 根因明确 → 写 QA_LOG + tests/l5/test_regression.py
 ```
 
 ### 5.2 冻结基线更新
@@ -246,7 +246,7 @@ python eval/run_eval.py --compare eval/baselines/live-qwen2.5-coder-7b.json
 仅当 intentionally 接受行为变更时更新 baselines：
 
 ```bash
-python eval/run_eval.py --save-baseline eval/baselines/live-qwen2.5-coder-7b.json
+python -m eval.runner.cli --mode live --save-baseline eval/baselines/live-qwen2.5-coder-7b-post82.json
 ```
 
 须在 commit message 或 QA_LOG 记录原因。

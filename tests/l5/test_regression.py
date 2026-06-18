@@ -1,4 +1,4 @@
-"""QA_LOG 轮次 0 已知问题 → regression class（L1/L2 可复现，不依赖 Ollama）。"""
+"""L5：历史 bug 回归（QA_LOG 固化）。"""
 
 import json
 from pathlib import Path
@@ -85,8 +85,6 @@ def _disable_wait_display():
 
 
 class TestBug_VerifyPytestNotPycompile:
-    """QA_LOG 轮次 0 · off_by_one verify 假阳（EV-1）：有 tests/ 须 pytest 不能仅 py_compile。"""
-
     def test_resolve_test_command_when_tests_dir_exists(self, tmp_path):
         (tmp_path / "tests").mkdir()
         assert resolve_test_command(tmp_path) == "python -m pytest -q"
@@ -124,8 +122,6 @@ class TestBug_VerifyPytestNotPycompile:
 
 
 class TestBug_PatchOldTextNormalize:
-    """QA_LOG 轮次 0 · syntaxerror_paren generate_patch_match（GL-5）：系统注入 old_text。"""
-
     def test_generate_fix_bug_guided_injects_old_text(self, tmp_path):
         calc = "def add(a, b):\n    return (a + b\n"
         fixed = "def add(a, b):\n    return (a + b)\n"
@@ -144,8 +140,6 @@ class TestBug_PatchOldTextNormalize:
 
 
 class TestBug_ProtocolNestedQuotes:
-    """QA_LOG 轮次 0 · nameerror_greet generate_protocol（GL-5）：嵌套引号/尾 `}` 容错。"""
-
     def test_protocol_parse_patch_file_with_trailing_brace(self):
         raw = (
             '<tool>{"name":"patch_file","args":{"path":"greet.py",'

@@ -17,6 +17,8 @@ HARNESS_SESSION_KEYS = (
     "harness_last_node",
     "harness_node_outputs",
     "harness_trace",
+    "locate_used_rig",
+    "generate_used_guided_patch",
 )
 
 FILES_TOUCHED_LIMIT = 8
@@ -30,6 +32,8 @@ def empty_harness_fields() -> dict:
         "harness_last_node": None,
         "harness_node_outputs": None,
         "harness_trace": None,
+        "locate_used_rig": None,
+        "generate_used_guided_patch": None,
     }
 
 
@@ -41,6 +45,8 @@ def ensure_harness_session_shape(session: dict) -> None:
     session.setdefault("harness_last_node", None)
     session.setdefault("harness_node_outputs", None)
     session.setdefault("harness_trace", None)
+    session.setdefault("locate_used_rig", None)
+    session.setdefault("generate_used_guided_patch", None)
 
 
 def clear_harness_session(session: dict) -> None:
@@ -96,6 +102,8 @@ def observe_post_node(agent, dag: DagInstance, node: DagNode, result: NodeResult
             "type": node.type,
             "ok": result.ok,
         }
+        if node.type == "locate":
+            agent.session["locate_used_rig"] = bool((result.data or {}).get("used_rig"))
         _save(agent)
     except Exception:
         return
