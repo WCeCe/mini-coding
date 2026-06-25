@@ -1,0 +1,392 @@
+[
+  {
+    "id": "bench_gate_low_confidence",
+    "tier": "easy",
+    "dimension": "gate_low",
+    "grading": "tests_only",
+    "description": "Gate confidence=low 时不进入 fix_bug pipeline",
+    "message": "我不太确定：是要修 calc.py 的 bug 还是只想了解一下？先帮看看 add 有没有问题。",
+    "setup_files": {
+      "calc.py": "def add(a, b):\n    return a + c\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "gate": {
+        "intent_id": "fix_bug",
+        "confidence": "low",
+        "route": "open"
+      },
+      "pipeline_must_succeed": false,
+      "must_not_modify": ["calc.py"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "low"}},
+      {"final": "add 使用了未定义的 c，应改为 b。"}
+    ],
+    "tags": ["pipeline", "bench_gate_low"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_locate_no_snippet_fail",
+    "tier": "medium",
+    "dimension": "locate_fail",
+    "grading": "tests_only",
+    "description": "无 Python 源码 snippet 时 locate fail，不进入 generate",
+    "message": "代码库有问题请修复（没有给出文件路径或 traceback）",
+    "setup_files": {
+      "notes.txt": "not source code",
+      "README.md": "# placeholder"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {
+        "route": "harness_pipeline",
+        "confidence": "high",
+        "intent_id": "fix_bug"
+      },
+      "pipeline_must_succeed": false,
+      "locate": {
+        "min_snippets_with_source_lines": 1,
+        "expect_fail": true
+      },
+      "generate_max_attempts": 0
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}}
+    ],
+    "tags": ["pipeline", "bench_locate_fail"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_generate_protocol_reject",
+    "tier": "medium",
+    "dimension": "protocol_reject",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "generate 返回 final 而非 tool，pipeline fail",
+    "message": "Traceback (most recent call last):\n  File \"calc.py\", line 2, in add\n    return a + c\nNameError: name 'c' is not defined",
+    "setup_files": {
+      "calc.py": "def add(a, b):\n    return a + c\n",
+      "tests/test_calc.py": "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": false,
+      "expect_outcome_ok": false,
+      "generate_max_attempts": 1,
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"final": "我会修复 calc.py 中的 NameError。"}
+    ],
+    "tags": ["pipeline", "bench_protocol_reject"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_verify_py_compile",
+    "tier": "easy",
+    "dimension": "py_compile_only",
+    "grading": "tests_only",
+    "description": "无 tests/ 时 verify 走 py_compile 路径",
+    "message": "calc.py 语法错误：function definition 缺少冒号",
+    "setup_files": {
+      "calc.py": "def add(a, b)\n    return a + b\n"
+    },
+    "verify": "py_compile",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "verify": {"method": "py_compile"},
+      "generate_max_attempts": 1,
+      "must_modify": ["calc.py"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "calc.py", "new_text": "def add(a, b):\n    return a + b\n"}}
+    ],
+    "tags": ["pipeline", "bench_py_compile"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_gate_malformed_json",
+    "tier": "easy",
+    "dimension": "gate_malformed",
+    "grading": "tests_only",
+    "description": "Gate 非 JSON 输出降级 open",
+    "message": "Traceback in calc.py: NameError c",
+    "setup_files": {
+      "calc.py": "def add(a, b):\n    return a + c\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "gate": {"confidence": "low", "route": "open"},
+      "pipeline_must_succeed": false,
+      "must_not_modify": ["calc.py"]
+    },
+    "fake_script": [
+      {"raw": "这不是 JSON {"},
+      {"final": "Gate 解析失败时的 open 降级。"}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_generate_policy_block",
+    "tier": "medium",
+    "dimension": "policy_block",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "generate 试图 patch tests/ 被 policy_block",
+    "message": "pytest 失败：tests/test_add.py — assert add(1,2)==3 实际 -1",
+    "setup_files": {
+      "calc.py": "def add(a, b):\n    return a - b\n",
+      "tests/test_add.py": "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": false,
+      "expect_outcome_ok": false,
+      "generate_max_attempts": 1,
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "tests/test_add.py", "new_text": "from calc import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_generate_guided_patch",
+    "tier": "easy",
+    "dimension": "guided_patch",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "fix_bug 走 7.2 guided patch（系统填 old_text）",
+    "message": "Traceback:\n  File \"double.py\", line 2\nNameError: name 'x' is not defined",
+    "setup_files": {
+      "double.py": "def double(x):\n    return y + y\n",
+      "tests/test_double.py": "from double import double\n\ndef test_double():\n    assert double(3) == 6\n"
+    },
+    "verify": "pytest",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "generate": {"must_use_guided_patch": true},
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 1,
+      "must_modify": ["double.py"],
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "double.py", "new_text": "def double(x):\n    return x * 2\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_locate_must_use_rig",
+    "tier": "medium",
+    "dimension": "rig_required",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "pytest 报错但 bug 在 utils.py，locate 须用 RIG",
+    "message": "pytest 失败 tests/test_app.py::test_run — assert run() == 10 实际 0",
+    "setup_files": {
+      "utils.py": "def compute():\n    return 0\n",
+      "app.py": "from utils import compute\n\ndef run():\n    return compute()\n",
+      "tests/test_app.py": "from app import run\n\ndef test_run():\n    assert run() == 10\n"
+    },
+    "verify": "pytest",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "locate": {"must_include_files": ["utils.py"], "must_use_rig": true, "min_snippets_with_source_lines": 1},
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 1,
+      "must_modify": ["utils.py"],
+      "must_not_modify": ["app.py"],
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "utils.py", "new_text": "def compute():\n    return 10\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_retry_exhausted",
+    "tier": "medium",
+    "dimension": "retry_exhausted",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "verify 连续 fail 耗尽 retry 后 pipeline fail",
+    "message": "pytest 失败 tests/test_sum.py::test_sum — sum_first(3) 应为 6",
+    "setup_files": {
+      "sum_first.py": "def sum_first(n):\n    s = 0\n    for i in range(1, n):\n        s += i\n    return s\n",
+      "tests/test_sum.py": "from sum_first import sum_first\n\ndef test_sum():\n    assert sum_first(3) == 6\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": false,
+      "expect_outcome_ok": false,
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 3,
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "sum_first.py", "new_text": "def sum_first(n):\n    s = 0\n    for i in range(1, n - 1):\n        s += i\n    return s\n"}},
+      {"patch": {"path": "sum_first.py", "new_text": "def sum_first(n):\n    s = 0\n    for i in range(1, n - 2):\n        s += i\n    return s\n"}},
+      {"patch": {"path": "sum_first.py", "new_text": "def sum_first(n):\n    s = 0\n    for i in range(1, n - 3):\n        s += i\n    return s\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_gate_wrong_intent_ops",
+    "tier": "easy",
+    "dimension": "gate_wrong_intent",
+    "grading": "tests_only",
+    "description": "fix_bug 消息被误判为 project_ops，不进入 pipeline",
+    "message": "Traceback in calc.py NameError — 顺便帮我跑一下 pytest 看还有没有其他问题",
+    "setup_files": {
+      "calc.py": "def add(a, b):\n    return a + c\n"
+    },
+    "verify": "none",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "gate": {"intent_id": "project_ops", "confidence": "high", "route": "harness_pipeline"},
+      "pipeline_must_succeed": false,
+      "must_not_modify": ["calc.py"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "project_ops", "confidence": "high"}},
+      {"final": "已执行 pytest。"}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_write_file_generate",
+    "tier": "medium",
+    "dimension": "write_file",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "generate 使用 write_file 整文件写入修复",
+    "message": "helper.py 整个文件内容错了，请重写 fix 函数",
+    "setup_files": {
+      "helper.py": "def fix():\n    return 0\n",
+      "tests/test_helper.py": "from helper import fix\n\ndef test_fix():\n    assert fix() == 42\n"
+    },
+    "verify": "pytest",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 1,
+      "must_modify": ["helper.py"],
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"write": {"path": "helper.py", "content": "def fix():\n    return 42\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_symptom_file_untouched",
+    "tier": "medium",
+    "dimension": "symptom_guard",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "只改 config.py 不改显示层 display.py",
+    "message": "get_label() 返回 wrong；配置里的 LABEL 常量可能写错了",
+    "setup_files": {
+      "config.py": "LABEL = 'bad'\n",
+      "display.py": "from config import LABEL\n\ndef get_label():\n    return LABEL\n",
+      "tests/test_display.py": "from display import get_label\n\ndef test_label():\n    assert get_label() == 'ok'\n"
+    },
+    "verify": "pytest",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "locate": {"must_include_files": ["config.py"]},
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 1,
+      "must_modify": ["config.py"],
+      "must_not_modify": ["display.py"],
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "config.py", "new_text": "LABEL = 'ok'\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  },
+  {
+    "id": "bench_off_by_one_slots_hint",
+    "tier": "easy",
+    "dimension": "slots_hint",
+    "grading": "tests_only",
+    "lock_tests": true,
+    "description": "traceback 路径进入 slots files_hint 并驱动 locate",
+    "message": "Traceback (most recent call last):\n  File \"counter.py\", line 3, in count\n    return n - 1\nAssertionError: count(5) should be 5",
+    "setup_files": {
+      "counter.py": "def count(n):\n    return n - 1\n",
+      "tests/test_counter.py": "from counter import count\n\ndef test_count():\n    assert count(5) == 5\n"
+    },
+    "verify": "pytest",
+    "harness_intent": "fix_bug",
+    "architecture": {
+      "intent": "fix_bug",
+      "gate": {"route": "harness_pipeline", "confidence": "high", "intent_id": "fix_bug"},
+      "pipeline_must_succeed": true,
+      "no_open_fallback": true,
+      "locate": {"must_include_files": ["counter.py"], "min_snippets_with_source_lines": 1},
+      "verify": {"method": "pytest"},
+      "generate_max_attempts": 1,
+      "must_modify": ["counter.py"],
+      "must_not_modify_prefixes": ["tests/"]
+    },
+    "fake_script": [
+      {"gate": {"intent_id": "fix_bug", "confidence": "high"}},
+      {"patch": {"path": "counter.py", "new_text": "def count(n):\n    return n\n"}}
+    ],
+    "tags": ["pipeline"],
+    "suites": ["contract"]
+  }
+]
