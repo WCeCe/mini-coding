@@ -1,8 +1,7 @@
-﻿"""从 task JSON 解析 OracleSpec规则输入。"""
+"""从 task JSON 解析 OracleSpec规则输入。"""
 
 from __future__ import annotations
 
-from eval.catalog.schema import resolve_task_grading
 from eval.oracle.types import OracleSpec
 
 
@@ -15,7 +14,6 @@ def _as_str_tuple(value) -> tuple[str, ...]:
 
 
 def parse_oracle_spec(task: dict) -> OracleSpec:
-    """合并 task.oracle 与顶层/legacy 字段，得到统一判分规格。"""
     oracle = task.get("oracle") or {}
     setup = task.get("setup_files") or {}
     has_tests = any(str(p).replace("\\", "/").startswith("tests/") for p in setup)
@@ -48,12 +46,10 @@ def parse_oracle_spec(task: dict) -> OracleSpec:
         must_not_modify_prefixes=must_not_modify_prefixes,
         verify_fallback=verify_fallback,
         run_hidden_tests=run_hidden,
-        grading=resolve_task_grading(task),
     )
 
 
 def validate_oracle_spec(spec: OracleSpec, task_id: str = "") -> list[str]:
-    """出题时校验 oracle 配置是否合理。"""
     errors: list[str] = []
     prefix = f"task {task_id}: " if task_id else ""
 

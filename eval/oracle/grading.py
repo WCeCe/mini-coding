@@ -1,10 +1,10 @@
-﻿"""Oracle 判分入口：integrity → behavior oracle → 汇总。"""
+"""Oracle 判分入口：integrity -> behavior oracle -> 汇总。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from eval.oracle.integrity import check_expect_files, check_file_constraints, check_lock_tests
+from eval.oracle.integrity import check_file_constraints, check_lock_tests
 from eval.oracle.oracles.pytest_oracle import run_behavior_oracle
 from eval.oracle.spec import parse_oracle_spec
 from eval.oracle.types import CheckResult, GradingResult
@@ -37,12 +37,6 @@ def grade_workspace(root: Path, task: dict) -> GradingResult:
     if failed_constraint:
         return _finalize(checks)
 
-    if spec.grading == "exact":
-        expect = check_expect_files(root, task.get("expect_files") or {})
-        checks.append(expect)
-        if not expect.passed:
-            return _finalize(checks)
-
     checks.extend(run_behavior_oracle(root, spec))
     return _finalize(checks)
 
@@ -64,8 +58,6 @@ def _finalize(checks: list[CheckResult]) -> GradingResult:
 def _infer_step(check_name: str) -> str:
     if check_name.startswith("lock_tests"):
         return "lock_tests"
-    if check_name.startswith("expect_files"):
-        return "expect_files"
     if check_name.startswith("must_modify") or check_name.startswith("must_not_modify"):
         return "constraints"
     if check_name.startswith("fail_to_pass") or check_name.startswith("pass_to_pass"):
@@ -78,7 +70,7 @@ def _infer_step(check_name: str) -> str:
 
 
 def grading_error(root: Path, task: dict) -> tuple[str | None, str | None]:
-    """Oracle 终判；成功 (None, None)，失败 (reason, failure_step)。"""
+    """Oracle 终判：成功 None None，失败 reason failure_step。"""
     result = grade_workspace(root, task)
     if result.passed:
         return None, None

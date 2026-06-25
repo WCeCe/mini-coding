@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""向后兼容入口：默认 live 模式。新代码请用 eval.runner.cli。"""
+"""向后兼容入口：默认 live 模式。新代码请用 eval.runner.cli"""
 
 from __future__ import annotations
 
@@ -10,15 +10,14 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from eval.catalog.schema import resolve_task_grading  # noqa: E402
-from eval.catalog.loaders import load_live_tasks, load_pipeline_tasks, load_tasks  # noqa: E402
-from eval.catalog.paths import TASKS_PATH  # noqa: E402
-from eval.harness.agent_env import build_eval_agent, ensure_eval_lock_tests_env  # noqa: E402
-from eval.harness.live_runner import run_live_task  # noqa: E402
-from eval.oracle.grading import grading_error, lock_tests_error  # noqa: E402
-from eval.oracle.workspace import setup_task_workspace  # noqa: E402
-from eval.runner.cli import check_ollama_available, main as cli_main  # noqa: E402
-from eval.runner.reporting import (  # noqa: E402
+from eval.catalog.loaders import load_live_tasks, load_pipeline_tasks, load_tasks
+from eval.catalog.paths import TASKS_PATH
+from eval.harness.agent_env import build_eval_agent, ensure_eval_lock_tests_env
+from eval.harness.live_runner import run_live_task
+from eval.oracle.grading import grading_error, lock_tests_error
+from eval.oracle.workspace import setup_task_workspace
+from eval.runner.cli import check_ollama_available, main as cli_main
+from eval.runner.reporting import (
     format_compare_report,
     format_report_csv,
     format_report_json,
@@ -34,7 +33,7 @@ from eval.runner.taxonomy import (
     parse_harness_steps,
     resolve_failure_outcome,
 )
-from eval.runner.types import TaskResult, task_result_to_dict  # noqa: E402
+from eval.runner.types import TaskResult, task_result_to_dict
 
 DEFAULT_TASKS_PATH = TASKS_PATH
 
@@ -42,7 +41,6 @@ __all__ = [
     "TaskResult",
     "build_eval_agent",
     "build_observability",
-    "check_expect_files",
     "check_lock_tests",
     "check_ollama_available",
     "check_task_grading",
@@ -60,7 +58,6 @@ __all__ = [
     "load_tasks",
     "main",
     "parse_harness_steps",
-    "resolve_task_grading",
     "resolve_failure_outcome",
     "run_eval",
     "run_single_task",
@@ -68,13 +65,6 @@ __all__ = [
     "setup_task_workspace",
     "task_result_to_dict",
 ]
-
-
-def check_expect_files(root: Path, expect_files: dict) -> str | None:
-    from eval.oracle.integrity import check_expect_files as _check
-
-    result = _check(root, expect_files or {})
-    return result.detail if not result.passed else None
 
 
 def check_lock_tests(root: Path, task: dict) -> str | None:
@@ -112,7 +102,7 @@ def run_eval(
     if task_filter:
         selected = [t for t in tasks if t.get("id") == task_filter]
         if not selected:
-            raise ValueError(f"未找到任务 id={task_filter!r}")
+            raise ValueError(f"找不到任务 id={task_filter!r}")
     return [
         run_live_task(
             task,

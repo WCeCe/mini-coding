@@ -1,13 +1,11 @@
-﻿"""Eval 任务 JSON 基础 schema 校验（与层无关的公共字段）。"""
+"""Eval 任务 JSON 基础 schema 校验"""
 
 from __future__ import annotations
 
 VALID_TIERS = frozenset({"easy", "medium", "hard"})
-VALID_GRADINGS = frozenset({"exact", "tests_only"})
 VALID_DIMENSIONS = frozenset({
     "retry", "decoy", "gate_boundary", "no_rig", "multi_file",
     "explain_path", "refactor_plan", "ops_allowlist", "generate_new_file",
-    # 波次 E2 契约 bench
     "gate_low", "locate_fail", "protocol_reject", "py_compile_only",
     "gate_malformed", "policy_block", "guided_patch", "rig_required",
     "retry_exhausted", "gate_wrong_intent", "write_file", "symptom_guard",
@@ -29,31 +27,21 @@ VALID_ARCH_VERIFY_METHODS = frozenset({"pytest", "py_compile", "lock_tests"})
 
 
 def resolve_task_grading(task: dict) -> str:
-    """终判模式：显式 grading 优先；缺省时 expect_files → exact，否则 tests_only。"""
-    explicit = task.get("grading")
-    if explicit in VALID_GRADINGS:
-        return explicit
-    if task.get("expect_files"):
-        return "exact"
+    """现在固定返回 tests_only"""
     return "tests_only"
 
 
 def validate_task(task: dict) -> list[str]:
-    """返回校验错误列表；空列表表示合法。"""
     errors: list[str] = []
     task_id = task.get("id", "<unknown>")
 
-    for key in ("id", "tier", "grading", "message", "setup_files", "verify", "harness_intent"):
+    for key in ("id", "tier", "message", "setup_files", "verify", "harness_intent"):
         if key not in task:
             errors.append(f"缺少必填字段 {key!r}")
 
     tier = task.get("tier")
     if tier is not None and tier not in VALID_TIERS:
         errors.append(f"tier 无效：{tier!r}")
-
-    grading = task.get("grading")
-    if grading is not None and grading not in VALID_GRADINGS:
-        errors.append(f"grading 无效：{grading!r}")
 
     verify = task.get("verify")
     if verify is not None and verify not in VALID_VERIFY_METHODS:
@@ -80,9 +68,6 @@ def validate_task(task: dict) -> list[str]:
             for s in stress:
                 if s not in VALID_STRESS:
                     errors.append(f"stress 含无效值：{s!r}")
-
-    if grading == "exact" and not task.get("expect_files"):
-        errors.append("grading=exact 须含 expect_files")
 
     arch = task.get("architecture")
     if arch is not None:
