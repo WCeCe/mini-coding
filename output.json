@@ -1,0 +1,16 @@
+{
+  "summary": {
+    "passed": 0,
+    "total": 1
+  },
+  "tasks": [
+    {
+      "task_id": "validator_chain",
+      "passed": false,
+      "failure_type": "exception",
+      "failure_step": "exception",
+      "reason": "timed out",
+      "elapsed_ms": 401288.2
+    }
+  ]
+}

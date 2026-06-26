@@ -1,50 +1,42 @@
-"""Eval 跑题结果类型。"""
+"""TaskResult 类型定义。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
-
-TASK_RESULT_SCHEMA = "eval.task_result"
-TASK_RESULT_SCHEMA_VERSION = 1
-
-REPORT_SCHEMA = "eval.report"
-REPORT_SCHEMA_VERSION = 1
 
 
 @dataclass
 class TaskResult:
+    """单个任务的评估结果。"""
     task_id: str
-    passed: bool
-    pipeline_ok: bool | None = None
-    outcome_ok: bool = False
-    failure_type: str | None = None
-    observability: dict = field(default_factory=dict)
-    gap_types: list[str] = field(default_factory=list)
-    failure_step: str | None = None
-    reason: str | None = None
-    elapsed_ms: float = 0.0
-    harness_stderr: str = field(default="", repr=False)
-    steps: list[dict] = field(default_factory=list)
-    tier: str | None = None
-    grading: str | None = None
+    passed: bool                          # 是否通过
+    pipeline_ok: bool | None = None      # pipeline 是否成功
+    outcome_ok: bool = False              # 结果是否正确
+    failure_type: str | None = None       # 失败类型
+    observability: dict = field(default_factory=dict)  # 可观测数据
+    gap_types: list[str] = field(default_factory=list) # 架构 gap
+    failure_step: str | None = None       # 失败步骤
+    reason: str | None = None            # 失败原因
+    elapsed_ms: float = 0.0             # 耗时
+    harness_stderr: str = ""             # harness 输出
+    steps: list[dict] = field(default_factory=list)  # 执行步骤
+    tier: str | None = None             # 难度等级
+    grading: str | None = None           # grading 方式
 
 
 @dataclass
 class TaskRun:
-    """单次跑题完整产物（pipeline / live 统一返回）。"""
-
+    """单次任务运行。"""
     task_result: TaskResult
-    root: Path
-    agent: object
-    stderr: str
-    answer: str = ""
+    root: object                        # 工作区路径
+    agent: object                       # Agent 实例
+    stderr: str                         # stderr 输出
+    answer: str = ""                    # Agent 回答
 
 
 def task_result_to_dict(result: TaskResult) -> dict:
+    """TaskResult 转 dict。"""
     return {
-        "schema": TASK_RESULT_SCHEMA,
-        "schema_version": TASK_RESULT_SCHEMA_VERSION,
         "task_id": result.task_id,
         "passed": result.passed,
         "pipeline_ok": result.pipeline_ok,
@@ -58,14 +50,4 @@ def task_result_to_dict(result: TaskResult) -> dict:
         "steps": result.steps,
         "tier": result.tier,
         "grading": result.grading,
-    }
-
-
-def report_envelope(*, summary: dict, tasks: list[dict]) -> dict:
-    """JSON 报告 / 基线文件的顶层 envelope（含 schema 版本）。"""
-    return {
-        "schema": REPORT_SCHEMA,
-        "schema_version": REPORT_SCHEMA_VERSION,
-        "summary": summary,
-        "tasks": tasks,
     }

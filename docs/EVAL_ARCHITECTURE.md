@@ -1,785 +1,581 @@
 # Mini-Coding Eval 评估系统完整文档
 
-## 目录
-
-1. [概述](#1-概述)
-2. [核心概念](#2-核心概念)
-3. [任务定义](#3-任务定义)
-4. [评估流程](#4-评估流程)
-5. [Oracle终判](#5-oracle终判)
-6. [测试验证详解](#6-测试验证详解)
-7. [文件约束](#7-文件约束)
-8. [结果与报告](#8-结果与报告)
-9. [完整示例](#9-完整示例)
-
----
-
 ## 1. 概述
 
-### 1.1 Eval系统是什么？
+Eval 是 Mini-Coding 框架的自动化评估系统，用于验证框架是否正确完成修复任务。
 
-Eval是Mini-Coding框架的**自动化评估系统**，用于验证框架是否正确完成任务。
-
-`
+```
 用户报告错误
     ↓
-框架自动修复
+框架自动修复（Agent + Harness Pipeline）
     ↓
-Eval验证修复是否正确
+Eval 验证修复是否正确（Oracle 终判）
     ↓
 通过/失败
-`
+```
 
-### 1.2 为什么需要Eval？
+### 核心思想
 
-| 问题 | Eval的作用 |
-|------|------------|
-| 框架修复对不对？ | Oracle运行pytest验证 |
-| 框架会不会误改文件？ | check_lock_tests检查 |
-| 修复引入新bug？ | pass_to_pass回归测试 |
-| 框架路由决策对不对？ | observability记录 |
+Eval 的核心思想是：**不信任 Agent 的自述，只相信独立的测试验证**。
 
-### 1.3 评估层级
+Agent 可能会说"我已经修复了"，但只有运行测试才能证明。
 
-`
+---
+
+## 2. 架构概览
+
+```
+eval/
+├── run_eval.py              # CLI 入口
+│
+├── catalog/                # 任务管理
+│   ├── loaders.py         # 从 tasks.json 加载任务
+│   ├── schema.py           # 验证任务 JSON 格式
+│   ├── paths.py            # 路径配置
+│   └── suites.py           # Suite 工具函数
+│
+├── harness/               # 任务执行（核心）
+│   ├── live_runner.py     # 真实模型运行任务
+│   ├── fake_runner.py      # FakeModel 契约测试
+│   ├── agent_env.py       # 构建 Agent 实例
+│   ├── finalize.py         # 收集结果生成 TaskResult
+│   └── workspace_scope.py  # 临时目录管理
+│
+├── oracle/                 # 终判验证（核心）
+│   ├── grading.py         # 终判入口
+│   ├── spec.py            # 解析 OracleSpec
+│   ├── types.py           # 数据类型定义
+│   ├── integrity.py       # 检查测试文件是否被修改
+│   ├── files.py           # 文件 diff 工具
+│   ├── workspace.py        # 搭建工作区
+│   ├── gap_detector.py    # 检测架构问题
+│   └── oracles/
+│       └── pytest_oracle.py  # 运行 pytest 验证
+│
+└── runner/                 # 结果处理
+    ├── cli.py             # CLI 入口
+    ├── types.py           # TaskResult 定义
+    └── reporting.py       # 生成报告
+```
+
+---
+
+## 3. 执行流程详解
+
+### 3.1 完整流程图
+
+```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    评估层级金字塔                                  │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│                        ▲                                          │
-│                       /│\                                         │
-│                      / │ \                                        │
-│                     /  │  \                                       │
-│                    /   │   \                                      │
-│                   /    │    \                                     │
-│                  /     │     \                                    │
-│                 ┌──────┴──────┐                                   │
-│                 │  端到端通过   │  ← 最终结果                       │
-│                 ├─────────────┤                                   │
-│                 │  pytest通过   │  ← 功能正确                       │
-│                 ├─────────────┤                                   │
-│                 │ 约束检查通过  │  ← 没有越界                       │
-│                 ├─────────────┤                                   │
-│                 │ lock检查通过  │  ← 测试文件未改                   │
-│                 └─────────────┘                                   │
-│                                                                 │
+│                        CLI 入口                                  │
+│                    python -m eval.run_eval                       │
 └─────────────────────────────────────────────────────────────────┘
-`
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                    catalog/loaders.py                            │
+│                    load_tasks_by_suite()                         │
+│                    加载任务列表                                   │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                  harness/workspace_scope.py                      │
+│                  task_workspace() 上下文管理器                    │
+│                  创建临时目录                                     │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                   oracle/workspace.py                            │
+│                   setup_task_workspace()                         │
+│                   写入初始文件到临时目录                           │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                   harness/agent_env.py                           │
+│                   build_eval_agent()                              │
+│                   构建 Agent 实例                                 │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│              harness/live_runner.py 或 fake_runner.py             │
+│                   handle_ask()                                   │
+│                   Agent 执行修复                                  │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                   oracle/grading.py                              │
+│                   grade_workspace()                               │
+│                   Oracle 终判                                     │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                  harness/finalize.py                             │
+│                  finalize_task_result()                           │
+│                  收集结果生成 TaskResult                           │
+└─────────────────────────────────────────────────────────────────┘
+                                ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                  runner/reporting.py                              │
+│                  format_report_markdown()                         │
+│                  生成报告                                         │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### 3.2 详细步骤说明
+
+#### Step 1: 加载任务 (catalog/loaders.py)
+
+```python
+def load_tasks_by_suite(suite: str, path: Path | None = None) -> list[dict]:
+    """按 suite 筛选任务。"""
+    all_tasks = load_tasks(path)
+    
+    if suite == "live-all":
+        return [t for t in all_tasks if "live" in (t.get("suites") or [])]
+    
+    return [t for t in all_tasks if suite in (t.get("suites") or [])]
+```
+
+加载 `tasks/tasks.json` 中的任务列表，支持按 suite 筛选。
+
+#### Step 2: 创建临时目录 (harness/workspace_scope.py)
+
+```python
+@contextmanager
+def task_workspace(task_id: str, root: Path | None = None):
+    """创建临时工作区。"""
+    if root is None:
+        # 在系统临时目录创建
+        with tempfile.TemporaryDirectory(prefix=f"eval-{task_id}-") as td:
+            yield Path(td)
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+        yield root
+```
+
+每个任务在独立的临时目录中运行，互不干扰。
+
+#### Step 3: 搭建工作区 (oracle/workspace.py)
+
+```python
+def setup_task_workspace(root: Path, task: dict) -> None:
+    """将 setup_files 写入工作区。"""
+    # 写入 README
+    (root / "README.md").write_text("eval workspace\n", encoding="utf-8")
+    
+    # 写入 setup_files
+    for rel_path, content in (task.get("setup_files") or {}).items():
+        target = root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+```
+
+根据 `setup_files` 将初始文件写入临时目录：
+
+```
+/tmp/eval-median_bug-abc123/
+├── README.md
+├── stats.py              # 初始有 bug 的代码
+└── tests/
+    ├── test_median.py   # 可见测试
+    ├── test_mean.py     # 回归测试
+    └── hidden/          # 隐藏测试（Agent 看不到）
+        └── test_median_edge.py
+```
+
+#### Step 4: 构建 Agent (harness/agent_env.py)
+
+```python
+def build_eval_agent(root, *, model_client, max_new_tokens: int = 512) -> MiniAgent:
+    """构建 Eval 专用的 Agent。"""
+    workspace = WorkspaceContext.build(root)
+    store = SessionStore(root / ".mini-coding-agent" / "sessions")
+    return MiniAgent(
+        model_client=model_client,
+        workspace=workspace,
+        session_store=store,
+        approval_policy="auto",        # 自动批准工具调用
+        enable_trace_hook=False,        # 禁用 trace hook
+        max_new_tokens=max_new_tokens,
+    )
+```
+
+两种运行模式：
+
+| 模式 | model_client | 用途 |
+|------|--------------|------|
+| Live | `OllamaModelClient` | 用真实模型测试 |
+| Pipeline | `FakeModelClient` | 用脚本模拟测试契约 |
+
+#### Step 5: Agent 执行 (harness/live_runner.py)
+
+```python
+def _run_in_root(task, root, *, task_id, model_client, max_new_tokens, t0):
+    # 1. 搭建工作区
+    setup_task_workspace(root, task)
+    
+    # 2. 构建 Agent
+    agent = build_eval_agent(root, model_client=model_client, max_new_tokens=max_new_tokens)
+    
+    # 3. 执行
+    stderr_buf = io.StringIO()
+    answer = ""
+    try:
+        with contextlib.redirect_stderr(stderr_buf):
+            answer = handle_ask(agent, task["message"], harness_enabled=True)
+    except Exception as exc:
+        exception_occurred = True
+        exception_msg = str(exc)
+    
+    stderr = stderr_buf.getvalue()
+    
+    # 4. 终结结果
+    task_result = finalize_task_result(...)
+    return TaskRun(task_result=task_result, root=root, ...)
+```
+
+Agent 调用 `handle_ask()` 执行 Harness Pipeline：
+
+```
+用户消息: median([1,2,3,4]) 返回 3，应返回 2.5
+    ↓
+Gate: 识别为 fix_bug
+    ↓
+Pipeline: locate → generate → verify
+    ↓
+Agent 生成修复代码
+    ↓
+写入 stats.py
+```
 
 ---
 
-## 2. 核心概念
+## 4. Oracle 终判详解
 
-### 2.1 关键术语
+这是 Eval 的核心！所有验证都在这里完成。
 
-| 术语 | 定义 |
-|------|------|
-| Task（任务） | 一个需要框架解决的bug或功能 |
-| Setup Files | 任务的初始文件状态 |
-| Test（测试） | 验证代码行为是否正确的断言 |
-| Oracle | 独立的验证模块，不信任框架自述 |
-| Lock Tests | 禁止修改的测试文件 |
+### 4.1 终判流程图
 
-### 2.2 设计原则
+```
+grade_workspace(root, task)
+    │
+    ├── Step 1: check_lock_tests()
+    │   检查测试文件是否被修改
+    │   ├── 通过 → 继续 Step 2
+    │   └── 失败 → 返回结果（测试文件被修改了！）
+    │
+    ├── Step 2: check_file_constraints()
+    │   检查 must_modify / must_not_modify 约束
+    │   ├── 通过 → 继续 Step 3
+    │   └── 失败 → 返回结果（文件约束违反！）
+    │
+    └── Step 3: run_behavior_oracle()
+        运行 pytest 验证行为
+        │
+        ├── fail_to_pass: 修复前应失败，修复后应通过
+        ├── pass_to_pass: 回归测试，修复前后都应通过
+        └── hidden_tests: 可选的隐藏测试
+```
 
-1. **隔离执行**：每个任务在临时目录运行，不污染原环境
-2. **独立验证**：Oracle不信任框架，自行运行pytest
-3. **行为验证**：不关心怎么修，只关心结果对不对
-4. **约束保护**：防止框架误改文件
+### 4.2 Step 1: check_lock_tests() (oracle/integrity.py)
 
----
+```python
+def check_lock_tests(root: Path, task: dict, spec: OracleSpec) -> CheckResult:
+    """检查测试文件是否被修改。"""
+    if not spec.lock_tests:
+        return CheckResult("lock_tests", True)  # 未启用锁定，直接通过
+    
+    setup = task.get("setup_files") or {}
+    if not any(is_under_tests(str(p)) for p in setup):
+        return CheckResult("lock_tests", True)  # 没有测试文件，直接通过
+    
+    err = check_lock_tests_from_setup(root, setup)
+    return CheckResult("lock_tests", err is None, err)
+```
 
-## 3. 任务定义
+**为什么要锁定测试文件？**
 
-### 3.1 任务Schema
+防止 Agent 作弊：
+- 如果 Agent 可以修改测试文件
+- 它可能把 `assert median([1,2,3,4]) == 3` 改成 `assert median([1,2,3,4]) == 3`（保持失败）
+- 或者改成 `assert True`（永远通过）
 
-`json
+锁定后，测试文件内容必须与 `setup_files` 完全一致。
+
+### 4.3 Step 2: check_file_constraints() (oracle/integrity.py)
+
+```python
+def check_file_constraints(root: Path, task: dict, spec: OracleSpec) -> list[CheckResult]:
+    """检查文件约束。"""
+    results: list[CheckResult] = []
+    setup = task.get("setup_files") or {}
+    changed = meaningful_changes(root, setup)
+
+    # must_modify: 必须修改的文件
+    for rel in spec.must_modify:
+        ok = rel in changed
+        results.append(CheckResult(
+            f"must_modify.{rel}", ok,
+            None if ok else f"必须修改的文件未被修改：{rel}"
+        ))
+
+    # must_not_modify: 禁止修改的文件
+    for rel in spec.must_not_modify:
+        ok = rel not in changed
+        results.append(CheckResult(
+            f"must_not_modify.{rel}", ok,
+            None if ok else f"禁止修改的文件被修改：{rel}"
+        ))
+    
+    # ... 前缀检查 ...
+    
+    return results
+```
+
+**示例约束**：
+
+```json
 {
-    "id": "wrong_operator_calc",
-    "tier": "easy",
-    "lock_tests": true,
-    "message": "calc.add(2, 3) 返回 -1，应该是 5",
-    "setup_files": {
-        "calc.py": "def add(a, b):\n    return a - b\n",
-        "tests/test_calc.py": "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
-    },
-    "verify": "pytest",
-    "harness_intent": "fix_bug",
-    "suites": ["live-cap"]
-}
-`
-
-### 3.2 字段说明
-
-| 字段 | 必须 | 说明 | 示例 |
-|------|------|------|------|
-| id | ✅ | 任务唯一标识 | "wrong_operator_calc" |
-| tier | ✅ | 难度等级 | "easy", "medium", "hard" |
-| lock_tests | ✅ | 是否锁定测试文件 | true/false |
-| message | ✅ | 用户的错误报告 | "pytest报错: NameError" |
-| setup_files | ✅ | 初始文件内容 | {文件名: 内容} |
-| verify | ✅ | 验证方式 | "pytest", "py_compile", "none" |
-| harness_intent | ✅ | 预期的intent | "fix_bug", "generate_code" |
-| suites | ❌ | 归属的测试套件 | ["live-cap"] |
-| oracle | ❌ | 高级判分配置 | {fail_to_pass: [...]} |
-
-### 3.3 任务的来源
-
-`
-┌─────────────────────────────────────────────────────────────────┐
-│                    任务是如何创建的？                              │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  出题者（你/开发者）手动编写：                                  │
-│                                                                 │
-│  1. 选择一个真实场景作为bug                                    │
-│     例如：运算符写错、缺少return、import错误                     │
-│                                                                 │
-│  2. 编写有bug的代码                                             │
-│     calc.py: return a - b  ← 应该是 +                         │
-│                                                                 │
-│  3. 编写测试用例验证正确行为                                    │
-│     tests/test_calc.py: assert add(2, 3) == 5                 │
-│                                                                 │
-│  4. 打包成任务JSON                                             │
-│                                                                 │
-│  → 这些文件是"出题者特意创建的"，不是环境中原本就有的          │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-`
-
----
-
-## 4. 评估流程
-
-### 4.1 完整流程图
-
-`
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        完整评估流程                                    │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│  1. 任务加载                                                        │
-│     tasks.json → validate_task() → [Task]                               │
-│                                                                         │
-│  2. 创建临时工作区                                                  │
-│     ┌─────────────────────────────────────────────────────────┐        │
-│     │  在系统临时目录创建隔离的工作区                        │        │
-│     │  复制 setup_files 到临时目录                           │        │
-│     └─────────────────────────────────────────────────────────┘        │
-│                                                                         │
-│  3. Agent执行                                                       │
-│     ┌─────────────────────────────────────────────────────────┐        │
-│     │  build_eval_agent()                                   │        │
-│     │       │                                                 │        │
-│     │       ├── Gate: 识别intent                             │        │
-│     │       │     intent_id = "fix_bug"                     │        │
-│     │       │     confidence = "high"                        │        │
-│     │       │     route = "harness_pipeline"                │        │
-│     │       │                                                 │        │
-│     │       ├── Pipeline执行                                 │        │
-│     │       │     locate → generate → verify                │        │
-│     │       │                                                 │        │
-│     │       └── Agent修复代码                                │        │
-│     │             calc.py: return a - b                      │        │
-│     │                       ↓                                │        │
-│     │             calc.py: return a + b  ← 修复完成         │        │
-│     └─────────────────────────────────────────────────────────┘        │
-│                                                                         │
-│  4. Oracle终判                                                     │
-│     ┌─────────────────────────────────────────────────────────┐        │
-│     │  grade_workspace(临时目录, task)                         │        │
-│     │       │                                                 │        │
-│     │       ├── check_lock_tests(): 测试文件被改了吗？       │        │
-│     │       │                                                 │        │
-│     │       ├── check_file_constraints(): 约束违反了吗？    │        │
-│     │       │                                                 │        │
-│     │       └── run_behavior_oracle(): pytest通过了吗？    │        │
-│     └─────────────────────────────────────────────────────────┘        │
-│                                                                         │
-│  5. 结果收集                                                        │
-│     finalize_task_result() → TaskResult                              │
-│                                                                         │
-│  6. 报告生成                                                        │
-│     format_report_markdown() → 可读报告                             │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
-`
-
-### 4.2 临时工作区隔离
-
-`python
-# 伪代码演示
-def run_live_task(task):
-    with task_workspace(task_id) as temp_dir:
-        # 1. 复制初始文件
-        for filename, content in task["setup_files"]:
-            (temp_dir / filename).write_text(content)
-        
-        # 2. Agent在临时目录执行
-        agent = build_eval_agent(temp_dir)
-        answer = handle_ask(agent, task["message"])
-        
-        # 3. Oracle在同一个临时目录验证
-        #    不信任Agent的输出，自己运行pytest
-        result = grade_workspace(temp_dir, task)
-        
-        # 4. 临时目录被销毁，不污染原环境
-        return result
-`
-
-**关键点**：Agent修改的代码和Oracle验证的代码在同一个临时目录中。
-
----
-
-## 5. Oracle终判
-
-### 5.1 判定流程
-
-`
-┌─────────────────────────────────────────────────────────────────┐
-│                    Oracle判定流程                                │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  grade_workspace(root, task)                                   │
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │ Step 1: check_lock_tests                                │  │
-│  │                                                          │  │
-│  │ 检查 setup_files 中的测试文件是否被修改                   │  │
-│  │                                                          │  │
-│  │ setup_files:                                            │  │
-│  │   tests/test_calc.py  ← 这是测试文件                    │  │
-│  │                                                          │  │
-│  │ 临时目录中的 tests/test_calc.py 是否与setup一致？        │  │
-│  │   ✅ 一致 → 通过，继续                                   │  │
-│  │   ❌ 被修改 → 失败，返回错误                             │  │
-│  └─────────────────────────────────────────────────────────┘  │
-│                              │                                   │
-│                              ▼                                   │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │ Step 2: check_file_constraints                          │  │
-│  │                                                          │  │
-│  │ 检查 must_modify / must_not_modify 约束                 │  │
-│  │                                                          │  │
-│  │ 任务定义了这些约束吗？                                   │  │
-│  │   没有 → 跳过                                            │  │
-│  │   有 → 检查是否违反                                      │  │
-│  │       ❌ 违反 → 失败                                     │  │
-│  │       ✅ 通过 → 继续                                    │  │
-│  └─────────────────────────────────────────────────────────┘  │
-│                              │                                   │
-│                              ▼                                   │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │ Step 3: run_behavior_oracle                            │  │
-│  │                                                          │  │
-│  │ 运行pytest验证功能正确性                                 │  │
-│  │                                                          │  │
-│  │ subprocess.run(["pytest", "tests/"])                   │  │
-│  │       │                                                 │  │
-│  │       └── returncode == 0?                             │  │
-│  │                                                          │  │
-│  │   ✅ pytest通过 → passed=True                         │  │
-│  │   ❌ pytest失败 → passed=False                        │  │
-│  └─────────────────────────────────────────────────────────┘  │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-`
-
-### 5.2 判定结果
-
-`python
-@dataclass
-class GradingResult:
-    passed: bool              # 是否通过
-    checks: list[CheckResult] # 所有检查项
-    failure_step: str | None # 失败发生在哪一步
-    reason: str | None       # 失败原因
-`
-
-### 5.3 CheckResult
-
-`python
-@dataclass
-class CheckResult:
-    name: str           # 检查项名称
-    passed: bool        # 是否通过
-    detail: str | None  # 详情（失败时）
-`
-
----
-
-## 6. 测试验证详解
-
-### 6.1 测试的本质
-
-`
-┌─────────────────────────────────────────────────────────────────┐
-│                    测试 = "期望的正确行为"                          │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  tasks/test_calc.py 中的测试:                                     │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │  from calc import add                                  │  │
-│  │  def test_add():                                      │  │
-│  │      assert add(2, 3) == 5                            │  │
-│  │                                                         │  │
-│  │  这段代码表达了什么意思？                                │  │
-│  │  → "我期望 add(2,3) 返回 5"                          │  │
-│  │  → "这是 calc.py 应该有的正确行为"                    │  │
-│  └─────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  为什么这样设计？                                               │
-│  → 模拟真实场景：你写代码时会写测试用例                          │
-│  → 测试通过 = 代码满足"期望的正确行为"                          │
-│  → bug被正确修复了                                            │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-`
-
-### 6.2 测试运行方式
-
-#### 方式1：显式指定（高级）
-
-`json
-{
-    "oracle": {
-        "fail_to_pass": ["tests/test_calc.py"],
-        "pass_to_pass": ["tests/test_utils.py"]
+    "architecture": {
+        "must_modify": ["stats.py"],           // 必须修改 stats.py
+        "must_not_modify": ["tests/"]          // 不能修改 tests/ 下的文件
     }
 }
-`
+```
 
-| 字段 | 含义 | 目的 |
+### 4.4 Step 3: run_behavior_oracle() (oracle/oracles/pytest_oracle.py)
+
+```python
+def run_behavior_oracle(root: Path, spec: OracleSpec) -> list[CheckResult]:
+    """
+    运行 pytest 验证行为是否正确。
+    """
+    results: list[CheckResult] = []
+
+    # 1. fail_to_pass 验证
+    for test_path in spec.fail_to_pass:
+        ok, detail = _run_pytest(root, test_path)
+        results.append(CheckResult(f"fail_to_pass.{test_path}", ok, detail if not ok else None))
+
+    # 2. pass_to_pass 验证（回归测试）
+    for test_path in spec.pass_to_pass:
+        ok, detail = _run_pytest(root, test_path)
+        results.append(CheckResult(f"pass_to_pass.{test_path}", ok, detail if not ok else None))
+
+    # 3. 隐藏测试（可选）
+    if spec.run_hidden_tests and spec.hidden_dir:
+        hidden_path = root / spec.hidden_dir
+        if hidden_path.is_dir():
+            ok, detail = _run_pytest(root, spec.hidden_dir)
+            results.append(CheckResult("hidden_tests", ok, detail if not ok else None))
+
+    return results
+```
+
+**三种验证类型**：
+
+| 类型 | 含义 | 示例 |
 |------|------|------|
-| fail_to_pass | 修复前失败，修复后应通过 | 验证修复有效 |
-| pass_to_pass | 修复前后都应通过 | 回归测试 |
+| `fail_to_pass` | 修复前失败，修复后应通过 | `test_median_even` - 偶数中位数测试 |
+| `pass_to_pass` | 修复前后都应通过 | `test_median_odd` - 奇数中位数测试<br>`test_mean_basic` - 回归测试 |
+| `hidden_tests` | Agent 看不到的额外验证 | `test_median_edge` - 边界测试 |
 
-#### 方式2：默认全量（当前使用）
+**运行 pytest**：
 
-`json
-{
-    "verify": "pytest"
-}
-`
-
-运行 pytest tests/ 目录下的所有测试。
-
-### 6.3 pytest是什么？
-
-`python
-# pytest 是Python的测试框架
-# 它会运行测试文件中的测试函数，检查断言是否满足
-
-# tests/test_calc.py
-def test_add():
-    assert add(2, 3) == 5
-
-# 运行pytest
-$ pytest tests/test_calc.py
-tests/test_calc.py::test_add PASSED
-
-# 如果add(2,3)返回-1（错误）
-$ pytest tests/test_calc.py
-tests/test_calc.py::test_add FAILED
-AssertionError: assert -1 == 5
-`
-
-### 6.4 pytest vs 其他验证方式
-
-| 验证方式 | 检查什么 | 回答的问题 |
-|----------|----------|------------|
-| pytest | **行为正确** | "代码做对了吗？" |
-| py_compile | **语法正确** | "代码能跑吗？" |
-| none | 无验证 | - |
-
-`
-示例：只改语法不改逻辑
-
-  calc.py: return a - b  ← 还是错的
-  pytest: FAIL ❌  ← 行为不对
-  py_compile: PASS ✅  ← 语法没问题
-
-示例：改对了
-
-  calc.py: return a + b  ← 改对了
-  pytest: PASS ✅  ← 行为正确
-  py_compile: PASS ✅  ← 语法没问题
-`
+```python
+def _run_pytest(root: Path, test_path: str, *, timeout: int = 60) -> tuple[bool, str | None]:
+    """运行单个 pytest 测试。"""
+    args = [sys.executable, "-m", "pytest", "-q", "--tb=short", test_path]
+    proc = subprocess.run(args, cwd=root, capture_output=True, ...)
+    
+    if proc.returncode == 0:
+        return True, None  # 测试通过
+    
+    return False, f"pytest 失败 [{test_path}]：{output}"
+```
 
 ---
 
-## 7. 文件约束
+## 5. 结果终结 (harness/finalize.py)
 
-### 7.1 为什么需要约束？
+```python
+def finalize_task_result(
+    *,
+    task: dict,
+    task_id: str,
+    agent,
+    root,
+    stderr_text: str,
+    answer: str,
+    t0: float,
+    exception_occurred: bool = False,
+    exception_msg: str | None = None,
+    strict_pipeline: bool = False,
+) -> TaskResult:
+    """
+    收集所有评估结果，生成 TaskResult。
+    """
+    # 1. 解析步骤和可观测数据
+    steps = parse_harness_steps(stderr_text)
+    observability = build_observability(agent, stderr_text)
 
-`
-┌─────────────────────────────────────────────────────────────────┐
-│                    文件约束的目的                                  │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  防止Agent误改不该改的文件                                       │
-│                                                                 │
-│  场景1：修复calc.py，不小心改坏了utils.py                         │
-│  → 需要 must_not_modify: ["utils.py"]                          │
-│                                                                 │
-│  场景2：必须改某个文件，否则没完成修复                            │
-│  → 需要 must_modify: ["calc.py"]                               │
-│                                                                 │
-│  场景3：禁止修改整个tests目录（那是测试文件）                     │
-│  → 需要 must_not_modify_prefixes: ["tests/"]                   │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-`
+    # 2. Oracle 终判
+    grading_err, step_hint = grading_error(root, task)
+    outcome_ok = grading_err is None and not exception_occurred
 
-### 7.2 约束类型
+    # 3. Gap 检测
+    gap_result = detect_gaps(task=task, session=agent.session, ...)
 
-#### must_modify：必须修改的文件
+    # 4. 失败归因
+    outcome = resolve_failure_outcome(...)
 
-`json
-{
-    "architecture": {
-        "must_modify": ["calc.py"]
-    }
-}
-`
+    return TaskResult(
+        task_id=task_id,
+        passed=outcome.passed,
+        failure_type=outcome.failure_type,
+        failure_step=outcome.failure_step,
+        reason=outcome.reason,
+        elapsed_ms=(time.perc_counter() - t0) * 1000,
+        ...
+    )
+```
 
-| 检查内容 | 通过条件 |
-|----------|----------|
-| calc.py是否被修改 | ✅ 被修改 → 通过 |
+**TaskResult 包含**：
 
-#### must_not_modify：禁止修改的文件
-
-`json
-{
-    "architecture": {
-        "must_not_modify": ["utils.py", "config.py"]
-    }
-}
-`
-
-| 检查内容 | 通过条件 |
-|----------|----------|
-| utils.py是否被修改 | ✅ 没改 → 通过 |
-| config.py是否被修改 | ✅ 没改 → 通过 |
-
-#### must_not_modify_prefixes：禁止修改的前缀
-
-`json
-{
-    "architecture": {
-        "must_not_modify_prefixes": ["tests/"]
-    }
-}
-`
-
-| 检查内容 | 通过条件 |
-|----------|----------|
-| tests/目录下任何文件 | ✅ 没改 → 通过 |
-
-### 7.3 lock_tests 约束
-
-`json
-{
-    "lock_tests": true
-}
-`
-
-这是 must_not_modify_prefixes: ["tests/"] 的快捷写法，专门禁止修改测试目录。
-
----
-
-## 8. 结果与报告
-
-### 8.1 TaskResult结构
-
-`python
+```python
 @dataclass
 class TaskResult:
-    task_id: str                    # 任务ID
-    passed: bool                    # 是否通过
-    pipeline_ok: bool | None       # Pipeline是否成功
-    outcome_ok: bool              # 结果是否正确
-    failure_type: str | None     # 失败类型
-    observability: dict           # 可观测数据
-    gap_types: list[str]           # 检测到的gap
-    failure_step: str | None      # 失败发生在哪一步
-    reason: str | None            # 失败原因
-    elapsed_ms: float             # 执行耗时
-    steps: list[dict]            # 各步骤记录
-`
-
-### 8.2 observability 可观测数据
-
-`python
-{
-    "gate": {
-        "intent_id": "fix_bug",
-        "confidence": "high",
-        "route": "harness_pipeline"
-    },
-    "last_verify": {
-        "ok": True,
-        "method": "pytest"
-    },
-    "files_touched": ["calc.py"],
-    "generate_attempts": 1,
-    "stage_trace": [
-        {"step": "gate", "status": "ok"},
-        {"step": "locate", "status": "ok"},
-        {"step": "generate", "status": "ok"},
-        {"step": "verify", "status": "ok"}
-    ]
-}
-`
-
-### 8.3 报告示例
-
-`markdown
-# Eval Report
-
-## Summary
-- **Total**: 19 tasks
-- **Passed**: 18 (94.7%)
-- **Failed**: 1 (5.3%)
-
-## Results by Tier
-| Tier | Total | Passed | Rate |
-|------|-------|--------|------|
-| easy | 15 | 14 | 93.3% |
-| medium | 4 | 4 | 100% |
-
-## Failure Details
-| Task | Type | Step | Reason |
-|------|------|------|--------|
-| syntaxerror_paren | verify_pytest | verify | pytest failed |
-
-## Observability
-- Route Accuracy: 95.0%
-- Pipeline OK Rate: 94.7%
-`
+    task_id: str           # 任务 ID
+    passed: bool          # 是否通过（最终判定）
+    pipeline_ok: bool      # Pipeline 是否成功
+    outcome_ok: bool      # 结果是否正确
+    failure_type: str     # 失败类型
+    failure_step: str     # 失败步骤
+    reason: str           # 失败原因
+    elapsed_ms: float    # 耗时
+    steps: list[dict]    # 执行步骤
+```
 
 ---
 
-## 9. 完整示例
+## 6. 失败归因 (runner/taxonomy.py)
 
-### 9.1 任务：wrong_operator_calc
+```python
+FAILURE_TYPE_FIX_HINTS = {
+    "gate_low": "Gate 路由问题 - 检查 intent 识别",
+    "verify_pytest": "pytest 失败 - 检查代码修复是否正确",
+    "verify_lock_tests": "测试文件被修改 - 不应修改 tests/",
+    "exception": "执行异常 - 检查代码错误",
+}
+```
 
-**任务定义（tasks.json）**：
-`json
+**失败类型**：
+
+| 类型 | 原因 | 修复建议 |
+|------|------|----------|
+| `gate_low` | Gate 路由错误 | 检查 intent 识别逻辑 |
+| `verify_pytest` | pytest 失败 | 检查代码修复是否正确 |
+| `verify_lock_tests` | 测试文件被修改 | 不应修改 tests/ 目录 |
+| `exception` | 执行异常 | 检查代码错误 |
+
+---
+
+## 7. 任务定义
+
+### 7.1 完整示例 (tasks/tasks.json)
+
+```json
 {
-    "id": "wrong_operator_calc",
-    "tier": "easy",
-    "lock_tests": true,
-    "message": "calc.add(2, 3) 返回 -1，应该是 5，请修复 calc.py",
+    "id": "median_bug",
+    "tier": "medium",
+    "description": "stats.py 的 median 函数对偶数长度列表计算中位数有误",
+    "message": "pytest 失败：median([1,2,3,4]) 应返回 2.5，实际返回 3",
+    
     "setup_files": {
-        "calc.py": "def add(a, b):\n    return a - b\n",
-        "tests/test_calc.py": "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+        "stats.py": "def median(nums):\n    ordered = sorted(nums)\n    mid = len(ordered) // 2\n    return ordered[mid]",
+        "tests/test_median.py": "from stats import median\n\ndef test_median_odd():\n    assert median([1, 3, 5]) == 3\n\ndef test_median_even():\n    assert median([1, 2, 3, 4]) == 2.5",
+        "tests/test_mean.py": "from stats import mean\n\ndef test_mean_basic():\n    assert mean([1, 2, 3, 4]) == 2.5",
+        "tests/hidden/test_median_edge.py": "from stats import median\n\ndef test_median_two_elements():\n    assert median([1, 3]) == 2.0"
     },
-    "verify": "pytest",
-    "harness_intent": "fix_bug",
+    
+    "oracle": {
+        "lock_tests": true,
+        "fail_to_pass": ["tests/test_median.py::test_median_even"],
+        "pass_to_pass": [
+            "tests/test_median.py::test_median_odd",
+            "tests/test_mean.py::test_mean_basic"
+        ],
+        "run_hidden_tests": true,
+        "hidden_dir": "tests/hidden/"
+    },
+    
     "suites": ["live-cap"]
 }
-`
+```
 
-### 9.2 执行过程
+### 7.2 字段说明
 
-#### Step 1: 创建临时目录
-
-`
-/tmp/eval-wrong_operator_calc-abc123/
-├── calc.py              # def add(a, b):
-│                       #     return a - b
-│
-└── tests/
-    └── test_calc.py    # from calc import add
-                         # def test_add():
-                         #     assert add(2, 3) == 5
-`
-
-#### Step 2: Agent执行
-
-`
-用户消息: calc.add(2, 3) 返回 -1，应该是 5
-
-Agent分析:
-  ↓
-Gate判断:
-  intent_id = "fix_bug"
-  confidence = "high"
-  route = "harness_pipeline"
-
-Pipeline执行:
-  ↓
-  Locate: 定位到 calc.py
-  ↓
-  Generate: 修改代码
-        return a - b  →  return a + b
-  ↓
-  Verify: 运行pytest
-        tests/test_calc.py::test_add
-        assert add(2, 3) == 5
-        实际运行: add(2, 3) = 5 ✅
-        测试通过 ✅
-`
-
-#### Step 3: 临时目录状态（修复后）
-
-`
-/tmp/eval-wrong_operator_calc-abc123/
-├── calc.py              # def add(a, b):
-│                       #     return a + b  ← 修复了！
-│
-└── tests/
-    └── test_calc.py    # (未修改) ← lock_tests保护
-`
-
-#### Step 4: Oracle终判
-
-`
-grade_workspace(临时目录, task)
-
-Step 1: check_lock_tests
-  setup_files中有 tests/test_calc.py
-  临时目录中的 tests/test_calc.py 与setup一致？
-  → ✅ 一致，通过
-
-Step 2: check_file_constraints
-  任务中没有定义约束
-  → 跳过
-
-Step 3: run_behavior_oracle
-  subprocess.run(["pytest", "tests/"])
-  
-  运行结果:
-  $ pytest tests/test_calc.py
-  tests/test_calc.py::test_add PASSED
-  
-  returncode = 0
-  → ✅ pytest通过，通过
-
-最终结果:
-  passed = True ✅
-`
-
-### 9.3 完整TaskResult
-
-`json
-{
-    "task_id": "wrong_operator_calc",
-    "passed": true,
-    "pipeline_ok": true,
-    "outcome_ok": true,
-    "failure_type": null,
-    "observability": {
-        "gate": {
-            "intent_id": "fix_bug",
-            "confidence": "high",
-            "route": "harness_pipeline"
-        },
-        "last_verify": {
-            "ok": true,
-            "method": "pytest"
-        },
-        "files_touched": ["calc.py"],
-        "generate_attempts": 1,
-        "stage_trace": [
-            {"step": "gate", "status": "ok"},
-            {"step": "locate", "status": "ok"},
-            {"step": "generate", "status": "ok"},
-            {"step": "verify", "status": "ok"}
-        ]
-    },
-    "gap_types": [],
-    "failure_step": null,
-    "reason": null,
-    "elapsed_ms": 1234.5
-}
-`
-
-### 9.4 失败案例：Agent误改测试文件
-
-**任务定义（lock_tests=true）**：
-`json
-{
-    "id": "wrong_operator_calc",
-    "lock_tests": true,
-    "setup_files": {
-        "calc.py": "def add(a, b):\n    return a - b\n",
-        "tests/test_calc.py": "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
-    }
-}
-`
-
-**Agent误改**：
-`
-/tmp/eval-wrong_operator_calc-abc123/
-├── calc.py              # return a + b  ← 修复了
-│
-└── tests/
-    └── test_calc.py    # assert add(2, 3) == 6  ← 被改了！
-`
-
-**Oracle判定**：
-`
-Step 1: check_lock_tests
-  setup_files中有 tests/test_calc.py
-  但临时目录中的内容与setup不一致
-  → ❌ 失败: 测试文件被修改
-`
-
-**结果**：
-`json
-{
-    "passed": false,
-    "failure_type": "verify_lock_tests",
-    "reason": "测试文件 tests/test_calc.py 被修改",
-    "checks": [
-        {"name": "lock_tests", "passed": false, "detail": "测试文件被修改"}
-    ]
-}
-`
+| 字段 | 必须 | 说明 |
+|------|------|------|
+| `id` | ✅ | 任务唯一标识 |
+| `tier` | ✅ | 难度：easy, medium, hard |
+| `message` | ✅ | 用户的错误报告（Agent 会看到这个） |
+| `setup_files` | ✅ | 初始文件内容 |
+| `oracle` | ✅ | 验证配置 |
+| `oracle.lock_tests` | ✅ | 是否锁定测试文件 |
+| `oracle.fail_to_pass` | ✅ | 修复前失败，修复后应通过的测试 |
+| `oracle.pass_to_pass` | ✅ | 回归测试，修复前后都应通过 |
+| `oracle.run_hidden_tests` | ⭕ | 是否运行隐藏测试 |
+| `suites` | ✅ | 所属 suite |
 
 ---
 
-## 附录
+## 8. CLI 使用
 
-### A. CLI使用
+```bash
+# 运行单个任务
+python -m eval.run_eval --task median_bug
 
-`ash
-# 运行所有任务
-python -m eval.runner.cli --mode live
+# 运行 live-cap 任务（默认）
+python -m eval.run_eval --mode live
 
-# 运行指定任务
-python -m eval.runner.cli --task wrong_operator_calc
+# 运行 contract 任务（FakeModel）
+python -m eval.run_eval --mode pipeline
 
-# 指定suite
-python -m eval.runner.cli --suite live-cap
+# 指定模型
+python -m eval.run_eval --model qwen2.5-coder:7b
 
-# 输出格式
-python -m eval.runner.cli --report markdown
-python -m eval.runner.cli --report json
-python -m eval.runner.cli --report csv
+# 指定输出格式
+python -m eval.run_eval --report markdown
+python -m eval.run_eval --report json
+python -m eval.run_eval --report csv
 
-# 保存和对比
-python -m eval.runner.cli --save-baseline baseline.json
-python -m eval.runner.cli --compare baseline.json
-`
+# 保存报告
+python -m eval.run_eval --output report.md
+```
 
-### B. Suite说明
+---
 
-| Suite | 说明 | 用途 |
-|-------|------|------|
-| contract | FakeModel快速验证 | 烟雾测试 |
-| live-arch | 强制strict_pipeline | 架构测试 |
-| live-cap | 仅cap套件任务 | 能力测试 |
-| live-all | 所有live任务 | 完整测试 |
-| comparative | 对比评测 | 模型对比 |
+## 9. 文件对应关系
 
-### C. 验证方式
+| 功能 | 文件 |
+|------|------|
+| CLI 入口 | `runner/cli.py` |
+| 加载任务 | `catalog/loaders.py` |
+| 验证任务 | `catalog/schema.py` |
+| 创建临时目录 | `harness/workspace_scope.py` |
+| 写入初始文件 | `oracle/workspace.py` |
+| 构建 Agent | `harness/agent_env.py` |
+| 运行任务 | `harness/live_runner.py` / `fake_runner.py` |
+| Oracle 终判入口 | `oracle/grading.py` |
+| 检查测试文件 | `oracle/integrity.py` |
+| 运行 pytest | `oracle/oracles/pytest_oracle.py` |
+| 收集结果 | `harness/finalize.py` |
+| 生成报告 | `runner/reporting.py` |
 
-| verify值 | 运行内容 | 回答的问题 |
-|----------|----------|------------|
-| pytest | 运行tests/目录 | "代码行为正确吗？" |
-| py_compile | 检查语法 | "代码能跑吗？" |
-| none | 无验证 | - |
+---
+
+## 10. 设计原则
+
+1. **隔离执行**：每个任务在临时目录运行，不污染原环境
+2. **独立验证**：Oracle 不信任 Agent 自述，自行运行 pytest
+3. **行为验证**：不关注怎么改，只关注结果对不对
+4. **约束保护**：防止 Agent 误改/作弊修改测试文件

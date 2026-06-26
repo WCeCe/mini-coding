@@ -1,4 +1,4 @@
-﻿"""行为 oracle：用测试判定修复是否成功。"""
+"""pytest oracle。"""
 
 from eval.oracle.oracles.pytest_oracle import run_behavior_oracle
 

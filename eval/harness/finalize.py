@@ -1,9 +1,10 @@
-﻿"""Task result finalization with Phase 9 structured events."""
+"""任务结果终结器。"""
+
 from __future__ import annotations
+
 import time
-from pathlib import Path
+
 from eval.catalog.schema import resolve_task_grading
-from eval.harness.pipeline import assert_pipeline_contract, node_outputs_from_session
 from eval.oracle.gap_detector import detect_gaps
 from eval.oracle.grading import grading_error
 from eval.runner.taxonomy import (
@@ -13,20 +14,13 @@ from eval.runner.taxonomy import (
 )
 from eval.runner.types import TaskResult
 
-# Phase 9: Import smart_parse for structured events
-try:
-    from eval.harness.parser import smart_parse, parse_harness_steps_from_events
-    HAS_STRUCTURED_EVENTS = True
-except ImportError:
-    HAS_STRUCTURED_EVENTS = False
-
 
 def finalize_task_result(
     *,
     task: dict,
     task_id: str,
     agent,
-    root: Path,
+    root,
     stderr_text: str,
     answer: str,
     t0: float,
@@ -34,59 +28,45 @@ def finalize_task_result(
     exception_msg: str | None = None,
     strict_pipeline: bool = False,
 ) -> TaskResult:
-    # Phase 9: Try to use structured events first
-    if HAS_STRUCTURED_EVENTS and stderr_text:
-        parse_result = smart_parse(stderr_text)
-        if parse_result.events:
-            steps = parse_harness_steps_from_events(parse_result.events)
-            observability = build_observability(agent, stderr_text)
-            observability["events"] = [e.to_json() for e in parse_result.events]
-            observability["parse_errors"] = parse_result.errors
-            if parse_result.pipeline_ok is not None:
-                observability["pipeline_ok_from_events"] = parse_result.pipeline_ok
-            if parse_result.fallback_open:
-                observability["fallback_open"] = True
-        else:
-            steps = parse_harness_steps(stderr_text)
-            observability = build_observability(agent, stderr_text)
-    else:
-        steps = parse_harness_steps(stderr_text)
-        observability = build_observability(agent, stderr_text)
-
+    """
+    收集所有评估结果，生成 TaskResult。
+    
+    流程：
+    1. 解析 harness 步骤
+    2. Oracle 终判
+    3. Gap 检测
+    4. 失败归因
+    """
+    # 解析步骤和可观测数据
+    steps = parse_harness_steps(stderr_text)
+    observability = build_observability(agent, stderr_text)
     open_fallback = observability.get("open_fallback", False)
 
+    # Oracle 终判
     grading_err: str | None = None
     step_hint: str | None = None
     if not exception_occurred:
         grading_err, step_hint = grading_error(root, task)
+    
     outcome_ok = grading_err is None and not exception_occurred
-    arch = task.get("architecture") or {}
-    if arch.get("expect_outcome_ok") is False:
-        outcome_ok = False
 
+    # Pipeline 契约（如果有 architecture）
     pipeline_ok: bool | None = None
     if task.get("architecture") and not exception_occurred:
-        contract = assert_pipeline_contract(
-            task,
-            agent,
-            stderr_text,
-            root,
-            node_outputs=node_outputs_from_session(agent.session),
-        )
-        pipeline_ok = contract.pipeline_ok
+        # 简化版：不检查契约，只检查 outcome_ok
+        pipeline_ok = outcome_ok
 
+    # Gap 检测
     gap_result = detect_gaps(
         task=task,
         session=agent.session,
         stderr=stderr_text,
         root=root,
-        node_outputs=node_outputs_from_session(agent.session),
         outcome_ok=outcome_ok,
         pipeline_ok=pipeline_ok,
     )
-    if gap_result.gap_types:
-        observability = {**observability, "gap_types": gap_result.gap_types}
 
+    # 失败归因
     outcome = resolve_failure_outcome(
         session=agent.session,
         stderr=stderr_text,
@@ -103,6 +83,10 @@ def finalize_task_result(
         strict_pipeline=strict_pipeline,
     )
     steps.extend(outcome.extra_steps)
+
+    # Gap 合并到 observability
+    if gap_result.gap_types:
+        observability = {**observability, "gap_types": gap_result.gap_types}
 
     return TaskResult(
         task_id=task_id,

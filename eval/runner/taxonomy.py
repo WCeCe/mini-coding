@@ -1,88 +1,42 @@
-"""失败归因与 harness 日志解析。"""
+"""失败类型推断：日志解析和归因。"""
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
-from eval.harness.pipeline import count_generate_attempts
-from eval.oracle.files import diff_changed_files
-from mini_coding_agent.platform.harness_events import (
-    EVENT_PREFIX,
-    failure_type_from_events,
-    has_harness_event,
-    latest_harness_event,
-    parse_harness_events,
-)
-
-_HARNESS_STEP = re.compile(
-    r"\[harness\]\s+\S+\s+\d+/\d+\s+(\w+)\s+(ok|fail)",
-    re.IGNORECASE,
-)
-_GATE_LINE = re.compile(
-    r"\[gate\]\s+intent_id=(\S+)\s+confidence=(\S+)\s+route=(\S+)",
-)
 
 FAILURE_TYPE_FIX_HINTS: dict[str, str] = {
-    "gate_low": "mini_coding_agent/modes/graph/gate.py",
-    "gate_wrong_intent": "mini_coding_agent/modes/graph/gate.py",
-    "locate_no_snippet": "mini_coding_agent/modes/graph/nodes/locate.py",
-    "locate_wrong_file": "mini_coding_agent/modes/graph/nodes/locate.py",
-    "generate_protocol": "mini_coding_agent/platform/protocol.py",
-    "generate_patch_match": "mini_coding_agent/modes/graph/nodes/generate.py",
-    "generate_governance": "mini_coding_agent/platform/governance.py",
-    "verify_lock_tests": "mini_coding_agent/platform/test_lock.py",
-    "fallback_open": "mini_coding_agent/modes/graph/runner.py + 上游节点",
-    "verify_py_compile": "nodes/generate.py / nodes/verify.py",
-    "verify_pytest": "nodes/generate.py / nodes/verify.py",
-    "expect_files": "任务设计 / generate",
-    "exception": "调用栈",
+    "gate_low": "Gate 路由问题 - 检查 intent 识别",
+    "verify_pytest": "pytest 失败 - 检查代码修复是否正确",
+    "verify_lock_tests": "测试文件被修改 - 不应修改 tests/",
+    "exception": "执行异常 - 检查代码错误",
 }
 
 
 def parse_harness_steps(stderr: str) -> list[dict]:
+    """解析 harness 执行步骤。"""
     steps: list[dict] = []
     for line in (stderr or "").splitlines():
-        gate = _GATE_LINE.search(line)
-        if gate:
-            steps.append(
-                {
-                    "step": "gate",
-                    "status": "ok" if gate.group(3) == "harness_pipeline" else "fail",
-                    "detail": (
-                        f"intent_id={gate.group(1)} "
-                        f"confidence={gate.group(2)} route={gate.group(3)}"
-                    ),
-                },
-            )
-            continue
-        match = _HARNESS_STEP.search(line)
-        if match:
-            steps.append(
-                {
-                    "step": match.group(1).lower(),
-                    "status": match.group(2).lower(),
+        if "[harness]" in line.lower():
+            parts = line.split()
+            if len(parts) >= 4:
+                steps.append({
+                    "step": parts[2] if len(parts) > 2 else "unknown",
+                    "status": "ok" if "ok" in line.lower() else "fail",
                     "detail": line.strip(),
-                },
-            )
+                })
     return steps
 
 
-def build_observability(agent: Any, stderr: str) -> dict:
+def build_observability(agent, stderr: str) -> dict:
+    """构建可观测性数据。"""
     session = agent.session
-    trace = session.get("harness_trace")
-    events = parse_harness_events(stderr)
     return {
         "gate": session.get("last_gate"),
         "last_verify": session.get("last_verify"),
-        "harness_last_node": session.get("harness_last_node"),
         "files_touched": list(session.get("last_files_touched") or []),
-        "open_fallback": has_harness_event(stderr, "fallback_open") or "降级 open" in (stderr or ""),
-        "generate_attempts": count_generate_attempts(stderr),
-        "stage_trace": list(trace) if isinstance(trace, list) else [],
-        "harness_events": events,
+        "open_fallback": "降级 open" in (stderr or ""),
     }
 
 
@@ -93,6 +47,7 @@ def compute_passed(
     *,
     strict_pipeline: bool = False,
 ) -> bool:
+    """计算是否通过。"""
     if open_fallback:
         return False
     if strict_pipeline and pipeline_ok is not None:
@@ -111,63 +66,23 @@ def infer_failure_type(
     workspace: Path | None = None,
     exception_occurred: bool = False,
 ) -> str:
+    """从日志推断失败类型。"""
     if exception_occurred:
         return "exception"
 
-    gate = session.get("last_gate") or {}
-    arch = task.get("architecture") or {}
-    arch_gate = arch.get("gate")
-    text = stderr or ""
-    events = parse_harness_events(text)
-
-    if arch_gate:
-        if gate.get("route") == "open" or gate.get("confidence") == "low":
-            return "gate_low"
-        if arch_gate.get("intent_id") and gate.get("intent_id") != arch_gate["intent_id"]:
-            return "gate_wrong_intent"
-    elif "route=open" in text and "fix_bug" in str(task.get("message", "")):
-        return "gate_low"
-
-    if has_harness_event(text, "fallback_open") or "降级 open" in text:
-        return "fallback_open"
-
     if grading_err:
-        if "内容与期望不符" in grading_err or "缺少期望文件" in grading_err:
-            return "expect_files"
-        if "测试文件" in grading_err or "测试目录" in grading_err or "禁止修改测试" in grading_err:
+        if "测试文件" in grading_err or "lock_tests" in grading_err:
             return "verify_lock_tests"
         if "pytest" in grading_err:
             return "verify_pytest"
-        if "py_compile" in grading_err:
-            return "verify_py_compile"
 
-    event_type = failure_type_from_events(events)
-    if event_type:
-        return event_type
+    gate = session.get("last_gate") or {}
+    if gate.get("route") == "open" or gate.get("confidence") == "low":
+        return "gate_low"
 
-    legacy_text = _stderr_without_events(text)
-    if "generate 须返回 tool" in legacy_text:
-        return "generate_protocol"
-    if "old_text 恰好出现" in legacy_text and "实际出现 0" in legacy_text:
-        return "generate_patch_match"
-    if "old_text 恰好出现" in legacy_text and re.search(r"实际出现 [2-9]", legacy_text):
-        return "generate_patch_match"
-    if any(kw in legacy_text for kw in ("治理", "checkpoint", "approval")) and "拒绝" in legacy_text:
-        return "generate_governance"
-    if "locate：无有效源码 snippet" in legacy_text or "locate fail" in legacy_text:
-        return "locate_no_snippet"
-    if "verify fail" in legacy_text and "pytest" in legacy_text:
-        return "verify_pytest"
-    if "verify fail" in legacy_text and "py_compile" in legacy_text:
-        return "verify_py_compile"
+    if "降级 open" in (stderr or ""):
+        return "fallback_open"
 
-    if arch.get("must_modify") and workspace is not None:
-        changed = diff_changed_files(workspace, task.get("setup_files") or {})
-        if not all(f in changed for f in arch["must_modify"]):
-            return "locate_wrong_file"
-
-    if outcome_ok and pipeline_ok:
-        return "pipeline_ok"
     if outcome_ok:
         return "outcome_ok"
 
@@ -175,18 +90,13 @@ def infer_failure_type(
 
 
 def open_fallback_blocks_pass(answer: str, open_fallback: bool) -> bool:
-    """降级 open 且回答未声明修复成功 → 视为未通过。"""
+    """降级 open 且返回未声明修复成功 -> 视为未通过。"""
     return open_fallback and not (answer and "已修复并通过验证" in answer)
-
-
-def pipeline_failure_reported(stderr: str, answer: str) -> bool:
-    return has_harness_event(stderr, "pipeline_fail") or answer.startswith("流水线失败：")
 
 
 @dataclass
 class FailureOutcome:
-    """跑题结束后的失败归因与通过判定（单一出口）。"""
-
+    """失败归因结果。"""
     failure_type: str | None
     failure_step: str | None
     reason: str | None
@@ -210,7 +120,7 @@ def resolve_failure_outcome(
     exception_msg: str | None,
     strict_pipeline: bool,
 ) -> FailureOutcome:
-    """按固定优先级汇总 failure_type / step / reason / steps / passed。"""
+    """归因失败类型并确定是否通过。"""
     failure_type = infer_failure_type(
         session,
         stderr,
@@ -229,29 +139,15 @@ def resolve_failure_outcome(
     if exception_occurred:
         failure_step = "exception"
         reason = exception_msg
-        extra_steps.append(
-            {"step": "exception", "status": "fail", "detail": exception_msg or ""},
-        )
+        extra_steps.append({"step": "exception", "status": "fail", "detail": exception_msg or ""})
     elif grading_err:
-        failure_step = step_hint or infer_failure_step(stderr, expect_error=grading_err)
+        failure_step = step_hint or "verify"
         reason = grading_err
-        extra_steps.append(
-            {"step": failure_step, "status": "fail", "detail": grading_err[:300]},
-        )
+        extra_steps.append({"step": failure_step, "status": "fail", "detail": grading_err[:300]})
     elif open_fallback_blocks_pass(answer, open_fallback):
-        failure_step = infer_failure_step(stderr)
-        reason = f"流水线降级 open；回答：{answer[:200]}"
+        failure_step = "gate"
+        reason = f"流水线降级 open"
         extra_steps.append({"step": failure_step, "status": "fail", "detail": reason})
-    elif pipeline_failure_reported(stderr, answer):
-        failure_step = infer_failure_step(stderr) or "pipeline"
-        reason = answer if answer.startswith("流水线失败：") else (
-            latest_harness_event(stderr, "pipeline_fail") or {}
-        ).get("reason", answer)
-        if not answer.startswith("流水线失败："):
-            reason = f"流水线失败：{reason}"
-        extra_steps.append(
-            {"step": failure_step, "status": "fail", "detail": str(reason)[:300]},
-        )
     else:
         failure_step = None
         reason = None
@@ -274,34 +170,21 @@ def resolve_failure_outcome(
     )
 
 
-def _stderr_without_events(text: str) -> str:
-    """去掉结构化事件行，避免 JSON 字段触发中文/关键词误判。"""
-    return "\n".join(
-        line for line in (text or "").splitlines() if not line.startswith(EVENT_PREFIX)
-    )
-
-
 def infer_failure_step(stderr: str, *, expect_error: str | None = None) -> str:
+    """从 stderr 推断失败发生在哪一步。"""
     if expect_error:
-        if "内容与期望不符" in expect_error or "缺少期望文件" in expect_error:
-            return "expect_files"
-        if "测试文件" in expect_error or "测试目录" in expect_error or "禁止修改测试" in expect_error:
+        if "测试文件" in expect_error or "lock_tests" in expect_error:
             return "lock_tests"
-        if "py_compile" in expect_error or "pytest" in expect_error:
+        if "pytest" in expect_error:
             return "verify"
         return "post_check"
 
-    text = _stderr_without_events(stderr)
-    if "confidence=low" in text or "[gate]" in text and "route=open" in text:
-        return "gate"
-    if "locate fail" in text or "1/3 locate" in text:
+    if "locate fail" in (stderr or "").lower():
         return "locate"
-    if "generate 须返回 tool" in text or "generate 仅允许" in text:
+    if "generate" in (stderr or "").lower():
         return "generate"
-    if "verify fail" in text or " verify fail" in text or "/3 verify" in text:
+    if "verify" in (stderr or "").lower():
         return "verify"
-    if "py_compile 失败" in text:
-        return "verify"
-    if has_harness_event(stderr, "pipeline_fail") or "流水线失败" in text or "降级 open" in text:
-        return "pipeline"
+    if "降级 open" in (stderr or ""):
+        return "gate"
     return "unknown"

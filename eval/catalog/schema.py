@@ -1,118 +1,54 @@
-"""Eval 任务 JSON 基础 schema 校验"""
+"""任务 Schema 验证。"""
 
 from __future__ import annotations
 
+# 有效的值定义
 VALID_TIERS = frozenset({"easy", "medium", "hard"})
-VALID_DIMENSIONS = frozenset({
-    "retry", "decoy", "gate_boundary", "no_rig", "multi_file",
-    "explain_path", "refactor_plan", "ops_allowlist", "generate_new_file",
-    "gate_low", "locate_fail", "protocol_reject", "py_compile_only",
-    "gate_malformed", "policy_block", "guided_patch", "rig_required",
-    "retry_exhausted", "gate_wrong_intent", "write_file", "symptom_guard",
-    "slots_hint",
-})
-VALID_SUITES = frozenset({"contract", "live-arch", "live-cap", "comparative"})
-VALID_STRESS = frozenset({
-    "requires_verify_retry",
-    "requires_rig_neighbor",
-    "requires_decoy_resistance",
-    "requires_no_file_hint",
-    "requires_lock_tests",
-    "requires_partial_test_pass",
-    "requires_gate_precision",
-    "requires_multi_file_root",
-})
-VALID_VERIFY_METHODS = frozenset({"pytest", "py_compile", "lock_tests", "none"})
-VALID_ARCH_VERIFY_METHODS = frozenset({"pytest", "py_compile", "lock_tests"})
+VALID_SUITES = frozenset({"contract", "live-cap", "live-arch", "live-all"})
 
 
 def resolve_task_grading(task: dict) -> str:
-    """现在固定返回 tests_only"""
+    """返回 grading 方式（固定为 tests_only）。"""
     return "tests_only"
 
 
 def validate_task(task: dict) -> list[str]:
+    """
+    验证任务 JSON 是否合法。
+    
+    必须字段: id, tier, message, setup_files
+    oracle.fail_to_pass / oracle.pass_to_pass 至少有一个
+    """
     errors: list[str] = []
     task_id = task.get("id", "<unknown>")
 
-    for key in ("id", "tier", "message", "setup_files", "verify", "harness_intent"):
+    # 必须字段
+    for key in ("id", "tier", "message", "setup_files"):
         if key not in task:
-            errors.append(f"缺少必填字段 {key!r}")
+            errors.append(f"缺少必须字段 {key!r}")
 
+    # tier 校验
     tier = task.get("tier")
     if tier is not None and tier not in VALID_TIERS:
         errors.append(f"tier 无效：{tier!r}")
 
-    verify = task.get("verify")
-    if verify is not None and verify not in VALID_VERIFY_METHODS:
-        errors.append(f"verify 无效：{verify!r}")
+    # oracle 校验
+    oracle = task.get("oracle")
+    if oracle is not None:
+        if not isinstance(oracle, dict):
+            errors.append("oracle 字段必须为 object")
+        else:
+            if not oracle.get("fail_to_pass") and not oracle.get("pass_to_pass"):
+                errors.append("oracle 缺少 fail_to_pass 或 pass_to_pass")
 
-    dimension = task.get("dimension")
-    if dimension is not None and dimension not in VALID_DIMENSIONS:
-        errors.append(f"dimension 无效：{dimension!r}")
-
+    # suites 校验
     suites = task.get("suites")
     if suites is not None:
         if not isinstance(suites, list):
-            errors.append("suites 须为数组")
+            errors.append("suites 字段必须为数组")
         else:
             for s in suites:
                 if s not in VALID_SUITES:
-                    errors.append(f"suites 含无效值：{s!r}")
-
-    stress = task.get("stress")
-    if stress is not None:
-        if not isinstance(stress, list):
-            errors.append("stress 须为数组")
-        else:
-            for s in stress:
-                if s not in VALID_STRESS:
-                    errors.append(f"stress 含无效值：{s!r}")
-
-    arch = task.get("architecture")
-    if arch is not None:
-        if not isinstance(arch, dict):
-            errors.append("architecture 须为 object")
-        else:
-            errors.extend(_validate_architecture(arch, task_id))
-
-    fake_script = task.get("fake_script")
-    if fake_script is not None:
-        if not isinstance(fake_script, list):
-            errors.append("fake_script 须为数组")
-        else:
-            for i, step in enumerate(fake_script):
-                if not isinstance(step, dict) or len(step) != 1:
-                    errors.append(f"fake_script[{i}] 须为单键步骤对象")
-
-    return errors
-
-
-def _validate_architecture(arch: dict, task_id: str) -> list[str]:
-    errors: list[str] = []
-    gate = arch.get("gate")
-    if gate is not None and not isinstance(gate, dict):
-        errors.append("architecture.gate 须为 object")
-
-    locate = arch.get("locate")
-    if locate is not None:
-        if not isinstance(locate, dict):
-            errors.append("architecture.locate 须为 object")
-        elif "must_include_files" in locate and not isinstance(locate["must_include_files"], list):
-            errors.append("architecture.locate.must_include_files 须为数组")
-
-    verify_arch = arch.get("verify")
-    if verify_arch is not None:
-        if not isinstance(verify_arch, dict):
-            errors.append("architecture.verify 须为 object")
-        else:
-            method = verify_arch.get("method")
-            if method is not None and method not in VALID_ARCH_VERIFY_METHODS:
-                errors.append(f"architecture.verify.method 无效：{method!r}")
-
-    for list_key in ("must_modify", "must_not_modify", "must_not_modify_prefixes"):
-        val = arch.get(list_key)
-        if val is not None and not isinstance(val, list):
-            errors.append(f"architecture.{list_key} 须为数组")
+                    errors.append(f"无效 suite：{s!r}")
 
     return errors

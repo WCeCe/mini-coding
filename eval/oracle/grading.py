@@ -1,4 +1,4 @@
-"""Oracle 判分入口：integrity -> behavior oracle -> 汇总。"""
+"""Oracle 核心 - 终判工作区是否通过。"""
 
 from __future__ import annotations
 
@@ -10,39 +10,39 @@ from eval.oracle.spec import parse_oracle_spec
 from eval.oracle.types import CheckResult, GradingResult
 
 
-_STEP_ORDER = (
-    "lock_tests",
-    "must_modify",
-    "must_not_modify",
-    "must_not_modify_prefix",
-    "fail_to_pass",
-    "pass_to_pass",
-    "hidden_tests",
-    "verify",
-)
-
-
 def grade_workspace(root: Path, task: dict) -> GradingResult:
-    """Oracle 终判：agent 跑完后对工作区独立判分。"""
+    """
+    Oracle 终判：agent 跑完后对工作区独立判分。
+    
+    判分流程：
+    1. check_lock_tests: 测试文件是否被修改
+    2. check_file_constraints: 文件约束是否违反
+    3. run_behavior_oracle: pytest 行为验证
+    """
     spec = parse_oracle_spec(task)
     checks: list[CheckResult] = []
 
+    # Step 1: lock_tests 检查
     lock = check_lock_tests(root, task, spec)
     checks.append(lock)
     if not lock.passed:
         return _finalize(checks)
 
+    # Step 2: 文件约束检查
     checks.extend(check_file_constraints(root, task, spec))
-    failed_constraint = next((c for c in checks if not c.passed), None)
-    if failed_constraint:
+    failed = next((c for c in checks if not c.passed), None)
+    if failed:
         return _finalize(checks)
 
+    # Step 3: 行为验证
     checks.extend(run_behavior_oracle(root, spec))
     return _finalize(checks)
 
 
 def _finalize(checks: list[CheckResult]) -> GradingResult:
+    """根据检查结果生成最终判分。"""
     failed = [c for c in checks if not c.passed]
+    
     if not failed:
         return GradingResult(passed=True, checks=checks)
 
@@ -56,29 +56,23 @@ def _finalize(checks: list[CheckResult]) -> GradingResult:
 
 
 def _infer_step(check_name: str) -> str:
-    if check_name.startswith("lock_tests"):
+    """推断失败发生在哪一步。"""
+    if "lock_tests" in check_name:
         return "lock_tests"
-    if check_name.startswith("must_modify") or check_name.startswith("must_not_modify"):
+    if "must_modify" in check_name or "must_not_modify" in check_name:
         return "constraints"
-    if check_name.startswith("fail_to_pass") or check_name.startswith("pass_to_pass"):
+    if "fail_to_pass" in check_name:
         return "verify"
-    if check_name.startswith("hidden_tests"):
+    if "pass_to_pass" in check_name:
+        return "verify"
+    if "hidden_tests" in check_name:
         return "hidden_tests"
-    if check_name.startswith("verify."):
-        return "verify"
     return "oracle"
 
 
 def grading_error(root: Path, task: dict) -> tuple[str | None, str | None]:
-    """Oracle 终判：成功 None None，失败 reason failure_step。"""
+    """Oracle 判分：成功返回 (None, None)，失败返回 (reason, failure_step)。"""
     result = grade_workspace(root, task)
     if result.passed:
         return None, None
     return result.reason, result.failure_step
-
-
-def lock_tests_error(root: Path, task: dict) -> str | None:
-    """lock_tests 失败原因；通过则 None。"""
-    spec = parse_oracle_spec(task)
-    check = check_lock_tests(root, task, spec)
-    return check.detail if not check.passed else None
